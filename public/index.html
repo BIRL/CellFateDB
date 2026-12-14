@@ -1,0 +1,1740 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cell Fate Database</title>
+<meta name="description" content="Genes that steer cell fate in cancer and related disorders, with literature evidence and RNA-seq expression (TCGA tumour vs GTEx normal), a pan-cancer explorer, a custom download builder and an open API.">
+<style>
+  :root {
+    --bg: #f5f7f9; --card: #ffffff; --text: #17212b; --muted: #5b6b79; --line: #dde3e9;
+    --accent: #0f766e; --accent-soft: #d9f0ed; --head: #eef2f5;
+    --up: #c2570c; --down: #1f6fb2; --same: #8a97a3;
+    --candidate: #9a5b00; --candidate-bg: #fff1d6;
+    --validated: #136c3a; --validated-bg: #d9f3e3;
+    --unlabelled: #475569; --unlabelled-bg: #e8edf2;
+    --checked: #1d4f91; --checked-bg: #dbe9fb; --partial: #7a3b8f; --partial-bg: #f1e2f7;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1419; --card: #171e26; --text: #e6edf3; --muted: #94a3b0; --line: #2b3540;
+      --accent: #3cc2b4; --accent-soft: #12332f; --head: #1d2630;
+      --up: #f08a4b; --down: #5fa8e6; --same: #7d8b97;
+      --candidate: #f5c26b; --candidate-bg: #3a2c10;
+      --validated: #6fdc9c; --validated-bg: #12301f;
+      --unlabelled: #b4c0cc; --unlabelled-bg: #25303a;
+      --checked: #8fbcf5; --checked-bg: #14283f; --partial: #d9a8ea; --partial-bg: #35203f;
+      --shadow: none;
+    }
+  }
+  /* Download page: tabs and larger text */
+  #view-download { font-size: 17px; }
+  #view-download h3 { font-size: 1.3rem; }
+  #view-download .btn { font-size: 16px; padding: 10px 18px; }
+  #view-download .hint, #view-download .tip, #view-download .muted { font-size: 15px; }
+  #view-download input, #view-download select, #view-download textarea { font-size: 16px; }
+  #view-download .glreport { font-size: 16px; } #view-download .glreport table { font-size: 14.5px; }
+  #view-download .dz legend { font-size: 1.05rem; } #view-download .dz .opt { font-size: 16.5px; }
+  .dtabs { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 16px; }
+  .dtab { flex: 1 1 220px; text-align: left; padding: 12px 16px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); cursor: pointer; font: inherit; }
+  .dtab b { display: block; font-size: 1.05rem; } .dtab small { color: var(--muted); font-size: 14px; }
+  .dtab.on { border-color: var(--accent); background: var(--accent-soft); }
+  .dpanel > .card { margin-bottom: 16px; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { scroll-padding-top: 70px; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  /* Dialogs, form controls and tables do not always inherit the page font, so say it explicitly. */
+  dialog, input, select, button, textarea, table, pre { font-family: inherit; }
+  code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; }
+  a { color: var(--accent); }
+  h1, h2, h3 { line-height: 1.25; }
+  h2 { font-size: 1.25rem; margin: 0 0 6px; }
+  h3 { font-size: 1.02rem; margin: 22px 0 6px; }
+  p { margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .skip { position: absolute; left: -999px; } .skip:focus { left: 8px; top: 8px; background: var(--card); padding: 8px; z-index: 10; }
+
+  /* top bar + navigation */
+  .top { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  .top .in { max-width: 1200px; margin: 0 auto; padding: 0 16px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 1.05rem; padding: 12px 0; text-decoration: none; color: var(--text); white-space: nowrap; }
+  .brand span { color: var(--accent); }
+  nav { display: flex; gap: 2px; overflow-x: auto; flex: 1; }
+  nav a { padding: 14px 12px 12px; text-decoration: none; color: var(--muted); font-weight: 600; font-size: 14px;
+    border-bottom: 3px solid transparent; white-space: nowrap; }
+  nav a:hover { color: var(--text); }
+  nav a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+  main { max-width: 1200px; margin: 0 auto; padding: 22px 16px 10px; }
+  .lead { color: var(--muted); max-width: 75ch; margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; box-shadow: var(--shadow); }
+  footer { max-width: 1200px; margin: 0 auto; padding: 14px 16px 40px; color: var(--muted); font-size: 13px; }
+
+
+  /* home hero: fate flower */
+  .fh { position: relative; overflow: hidden; isolation: isolate; border-radius: 20px; border: 1px solid var(--line); padding: 34px 26px 28px; margin: 8px 0 0; --blob: .5; }
+  @media (prefers-color-scheme: dark) { .fh { --blob: .3; } }
+  .fh-bg { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+  .fh-bl { position: absolute; width: 42vmax; height: 42vmax; max-width: 520px; max-height: 520px; transform: translate(calc(var(--mx,0) * var(--dx)), calc(var(--my,0) * var(--dy))); transition: transform .5s ease-out; }
+  .fh-bl i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); filter: blur(70px); opacity: var(--blob); animation: fhdrift 16s ease-in-out infinite alternate; }
+  @keyframes fhdrift { from { transform: scale(1) translate(0,0); } to { transform: scale(1.18) translate(3%,-4%); } }
+  .fh-tint { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(60% 60% at 70% 45%, var(--tc, transparent), transparent 70%); opacity: 0; transition: opacity .45s; }
+  .fh-tint.on { opacity: .34; }
+  .fh-grid { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.2fr); gap: 28px; align-items: center; }
+  @media (max-width: 900px) { .fh-grid { grid-template-columns: 1fr; } }
+  .fh .eyebrow { margin: 0 0 10px; color: var(--muted); font-weight: 600; }
+  .fh h1 { font-size: clamp(2.4rem, 6vw, 4.2rem); line-height: .98; letter-spacing: -.03em; margin: 0 0 14px; text-wrap: balance; }
+  .fh h1 span { color: var(--accent); }
+  .fh .lead { color: var(--muted); max-width: 38ch; margin: 0 0 18px; }
+  .fh-search { position: relative; max-width: 480px; }
+  .fh-search input { width: 100%; padding: 13px 16px; font-size: 17px; border-radius: 12px; background: color-mix(in srgb, var(--card) 78%, transparent); backdrop-filter: blur(10px); }
+  .fh-sug { position: absolute; z-index: 6; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 6px; list-style: none; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+  .fh-sug li { padding: 8px 12px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; }
+  .fh-sug li[aria-selected="true"], .fh-sug li:hover { background: var(--accent-soft); }
+  .fh-sug small { color: var(--muted); }
+  .fh-try { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 18px; align-items: center; color: var(--muted); font-size: 14px; }
+  .fh-try button { border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 78%, transparent); border-radius: 999px; padding: 4px 13px; cursor: pointer; color: var(--text); font: inherit; }
+  .fh-try button:hover { border-color: var(--accent); }
+  .fh-stats { display: flex; gap: 28px; flex-wrap: wrap; margin: 0 0 18px; }
+  .fh-stats b { display: block; font-size: 2.3rem; line-height: 1; font-variant-numeric: tabular-nums; }
+  .fh-stats span { font-size: 13px; color: var(--muted); }
+  .fh-card { width: 100%; max-width: 620px; min-height: 118px; margin-top: -6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--card) 80%, transparent); backdrop-filter: blur(10px); }
+  .fh-card h2 { margin: 0 0 4px; font-size: 1.2rem; display: flex; align-items: center; gap: 10px; }
+  .fh-card h2 i { width: 14px; height: 14px; border-radius: 50%; background: var(--c, var(--accent)); flex: none; }
+  .fh-card p { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+  .fh-card .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .fh-card .chips button { border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 2px 10px; cursor: pointer; font-weight: 600; color: var(--text); font: inherit; font-weight: 600; }
+  .fh-card ul { margin: 0 0 8px; padding: 0; list-style: none; font-size: 14px; }
+  .fh-card li { padding: 2px 0; display: flex; gap: 8px; align-items: center; }
+  .fh-card li i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .fh-card a.go { font-weight: 600; text-decoration: none; font-size: 14px; }
+  .fh-bloom { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+  #fh-flower { width: 100%; max-width: 640px; height: auto; overflow: visible; }
+  .fh-pt { cursor: pointer; transition: transform .8s cubic-bezier(.2,.8,.2,1), opacity .3s; transform-origin: 430px 360px; }
+  .fh-pt ellipse { vector-effect: non-scaling-stroke; fill-opacity: .8; stroke-width: 1.2; transition: fill-opacity .3s, stroke-width .3s; }
+  .fh-pt.hov ellipse, .fh-pt.lock ellipse { fill-opacity: 1; stroke-width: 3; }
+  .fh-pt.dim { opacity: .18; } .fh-pt.lit ellipse { stroke-width: 3.5; }
+  @media (prefers-reduced-motion: no-preference) { .fh-pt ellipse { animation: fhbr 6s ease-in-out infinite; animation-delay: var(--dl); } @keyframes fhbr { 0%,100% { fill-opacity: .7; } 50% { fill-opacity: .92; } } }
+  .fh-lb { font: 600 14px system-ui, sans-serif; fill: var(--text); pointer-events: none; }
+  .fh-core { fill: var(--bg); stroke: var(--line); }
+  .fh-cn { font: 700 34px system-ui, sans-serif; fill: var(--text); } .fh-cs { font: 500 13px system-ui, sans-serif; fill: var(--muted); }
+  .fh-legend { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 12px 0 6px; max-width: 640px; }
+  .fh-legend button { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 78%, transparent); border-radius: 999px; padding: 4px 12px 4px 9px; cursor: pointer; font: inherit; font-size: 14px; color: var(--text); }
+  .fh-legend i { width: 11px; height: 11px; border-radius: 50%; }
+  .fh-legend button:hover, .fh-legend button.lock { border-color: var(--text); }
+  .fh-note { font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 0; }
+  @media (prefers-reduced-motion: reduce) { .fh *, .fh *::before, .fh *::after { animation: none !important; transition: none !important; } }
+  /* home page */
+  .hero { padding: 26px 0 8px; }
+  .hero .eyebrow { margin: 0; color: var(--muted); font-weight: 600; }
+  .hero h1 { font-size: clamp(1.9rem, 4.5vw, 2.8rem); margin: 0 0 8px; letter-spacing: -.01em; }
+  .hero h1 span { color: var(--accent); }
+  .hsearch { display: flex; gap: 8px; max-width: 640px; margin: 14px 0 8px; }
+  .hsearch input { flex: 1; }
+  .examples { font-size: 13px; color: var(--muted); }
+  .examples a { margin-right: 10px; white-space: nowrap; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 18px 0 6px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .stat b { display: block; font-size: 1.9rem; line-height: 1.1; color: var(--accent); }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .fcard { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 6px; }
+  .fcard h4 { margin: 0; font-size: 1rem; }
+  .fcard p { margin: 0; color: var(--muted); font-size: 14px; flex: 1; }
+  .fcard a { font-weight: 600; text-decoration: none; }
+  .badge { align-self: flex-start; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; border-radius: 999px; padding: 2px 9px; background: var(--accent-soft); color: var(--accent); }
+  .badge.soon { background: var(--candidate-bg); color: var(--candidate); }
+  .qlinks { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 18px; }
+  .qlinks a { text-decoration: none; font-weight: 600; }
+  .toc { columns: 2 260px; margin: 0 0 8px; padding-left: 18px; }
+  .doc-sec h3 { scroll-margin-top: 70px; }
+
+  /* controls */
+  input, select, textarea { width: 100%; padding: 9px 12px; font: inherit; color: var(--text);
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=checkbox], input[type=radio] { width: auto; margin: 0 8px 0 0; vertical-align: middle; accent-color: var(--accent); }
+  .controls { display: grid; gap: 10px; grid-template-columns: 2fr repeat(3, 1fr); margin-bottom: 10px; }
+  .controls .full { grid-column: 1 / -1; }
+  .controls.six { grid-template-columns: 2fr repeat(3, 1fr); }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--muted); margin: 8px 0 10px; min-height: 34px; flex-wrap: wrap; }
+  .btn { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 8px; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .btn.ghost { background: var(--card); color: var(--accent); }
+  .linkbtn { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; padding: 4px; }
+  .x { font-size: 22px; line-height: 1; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); cursor: pointer; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .opt { display: block; margin: 8px 0 0; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 4px 24px; }
+  .hint.flush { margin-left: 0; }
+  .chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; margin: 0 6px 6px 0; background: var(--card); font-size: 13px; cursor: pointer; }
+  .chip input { margin-right: 6px; }
+  .chip:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+
+  /* gene roles */
+  .role { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid transparent; }
+  .role.oncogene { color: #b42318; background: #fde8e6; border-color: #f6c5c0; }
+  .role.suppressor { color: #1d4f91; background: #dbe9fb; border-color: #b9d3f3; }
+  .role.dual { color: #6b3fa0; background: #eee3fa; border-color: #d9c4f1; }
+  .role.stem { color: #8a5a00; background: #fff1d6; border-color: #f0d9a3; }
+  .role.other { color: var(--muted); background: var(--head); border-color: var(--line); }
+  @media (prefers-color-scheme: dark) {
+    .role.oncogene { color: #ff9b91; background: #3b1714; border-color: #5c2621; }
+    .role.suppressor { color: #8fbcf5; background: #14283f; border-color: #20426b; }
+    .role.dual { color: #d3b3f5; background: #2c1d40; border-color: #45306a; }
+    .role.stem { color: #f5c26b; background: #3a2c10; border-color: #5a4318; }
+  }
+  .rolekey { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  .etype { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .papers { white-space: pre-line; }
+  .gchip { display: inline-flex; gap: 6px; align-items: center; margin: 0 6px 6px 0; }
+  .fatecard { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; background: var(--card); }
+  .fatecard h4 { margin: 0 0 6px; font-size: .95rem; }
+  .fatecard .sm { font-size: 12px; color: var(--muted); }
+  .warnbox { border: 1px solid var(--candidate); background: var(--candidate-bg); color: var(--candidate); border-radius: 8px; padding: 8px 12px; margin: 0 0 8px; font-size: 13px; }
+  .hidden { display: none !important; }
+  /* GDC-style layout */
+  .dbgrid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+  aside.facets { position: sticky; top: 62px; max-height: calc(100vh - 78px); overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px 10px; box-shadow: var(--shadow); }
+  .facets summary.fhead { cursor: pointer; font-weight: 700; padding: 10px 0 6px; display: flex; justify-content: space-between; align-items: center; list-style: none; }
+  .facets summary.fhead::-webkit-details-marker { display: none; }
+  .facet { border-top: 1px solid var(--line); padding: 8px 0 6px; }
+  .facet > summary { cursor: pointer; font-weight: 600; font-size: 15.5px; padding: 2px 0 6px; }
+  .facet .opts { max-height: 210px; overflow: auto; padding-right: 2px; }
+  .facet label { display: flex; align-items: center; gap: 6px; font-size: 15px; padding: 2px 0; cursor: pointer; }
+  .facet label span.n { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .facet label.zero { opacity: .45; }
+  .facet label input { margin: 0 2px 0 0; flex: none; }
+  .facet input[type=search] { padding: 5px 9px; font-size: 13px; margin-bottom: 6px; }
+  .tray { position: sticky; bottom: 12px; z-index: 4; margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: var(--card); border: 2px solid var(--accent); border-radius: 12px; padding: 10px 14px; box-shadow: 0 6px 22px rgba(0,0,0,.18); }
+  td.pick, th.pick { width: 34px; padding-right: 0; }
+  td.pick input, th.pick input { margin: 0; }
+  tr.picked { background: var(--accent-soft); }
+  .tip { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+  details.filehelp { margin: 0 0 14px; } details.filehelp ul { margin: 6px 0 0; padding-left: 20px; }
+  svg.tree { width: 100%; height: auto; max-width: 940px; color: var(--muted); } svg.tree text { fill: var(--text); font-size: 12.5px; font-family: inherit; }
+  @media (max-width: 860px) { .dbgrid { grid-template-columns: minmax(0, 1fr); } aside.facets { position: static; max-height: none; } }
+  /* main table */
+  .wrap { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow-x: scroll; overflow-y: auto; max-height: 72vh; box-shadow: var(--shadow); scrollbar-width: auto; }
+  .dbgrid > div { min-width: 0; }
+  .wrap::-webkit-scrollbar { height: 14px; width: 12px; } .wrap::-webkit-scrollbar-thumb { background: #b8c2cc; border-radius: 8px; border: 2px solid var(--card); }
+  .tag { font-size: 11px; font-weight: 600; background: var(--candidate-bg); color: var(--candidate); border-radius: 999px; padding: 2px 8px; vertical-align: middle; }
+  .tisonbox { margin: 0 0 16px; } .tisonrow { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tisonrow .btn { text-decoration: none; display: inline-block; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+  .seg button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .seg button small { font-weight: 500; opacity: .8; margin-left: 4px; }
+  .glbox textarea { width: 100%; min-height: 84px; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+  .glbox .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+  .glbox input[type=number] { width: 70px; }
+  .glreport { margin-top: 12px; font-size: 14px; }
+  .glreport ul { margin: 4px 0 8px 18px; padding: 0; }
+  .glreport table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+  .glreport td, .glreport th { border: 1px solid var(--line); padding: 3px 8px; text-align: center; }
+  #w-out5 svg { width: 100%; height: auto; max-width: 900px; display: block; }
+  #w-out5 text { font-size: 11px; fill: currentColor; }
+  .scrollhint { font-size: 12px; color: var(--muted); margin: 4px 2px 6px; }
+  table { border-collapse: collapse; width: 100%; }
+  table.main { min-width: 900px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.main th { background: var(--head); position: sticky; top: 0; white-space: nowrap; z-index: 1; }
+  th button { all: unset; cursor: pointer; font-weight: 600; }
+  th button::after { content: " \2195"; color: var(--muted); font-weight: 400; }
+  th[aria-sort="ascending"] button::after { content: " \2191"; color: var(--accent); }
+  th[aria-sort="descending"] button::after { content: " \2193"; color: var(--accent); }
+  tbody tr.click { cursor: pointer; }
+  tbody tr.click:hover { background: var(--accent-soft); }
+  td.gene { font-weight: 700; white-space: nowrap; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .badge.candidate { color: var(--candidate); background: var(--candidate-bg); }
+  .badge.validated { color: var(--validated); background: var(--validated-bg); }
+  .badge.checked { color: var(--checked); background: var(--checked-bg); }
+  .badge.partial { color: var(--partial); background: var(--partial-bg); }
+  .badge.unlabelled { color: var(--unlabelled); background: var(--unlabelled-bg); }
+  .badge.up { color: var(--up); background: color-mix(in srgb, var(--up) 14%, transparent); }
+  .badge.down { color: var(--down); background: color-mix(in srgb, var(--down) 14%, transparent); }
+  .badge.same { color: var(--muted); background: var(--head); }
+  .badge.none { color: var(--muted); background: var(--head); font-weight: 500; }
+  .state { padding: 28px 16px; text-align: center; color: var(--muted); }
+  .error { color: #b42318; }
+
+  /* dialog */
+  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); width: min(720px, 94vw); max-height: 90vh; padding: 0; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .dhead { display: flex; justify-content: space-between; align-items: start; gap: 12px; padding: 18px 20px 8px; }
+  .dhead h2 { margin: 0; font-size: 1.3rem; }
+  .dhead .sub { color: var(--muted); }
+  .dbody { padding: 4px 20px 20px; overflow-y: auto; max-height: calc(90vh - 90px); }
+  dl { margin: 0; display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px 14px; }
+  dt { color: var(--muted); font-weight: 600; }
+  dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+  table.mini { width: 100%; min-width: 0; font-size: 12px; }
+  table.mini th, table.mini td { white-space: nowrap; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+  table.mini th { position: static; background: none; color: var(--muted); font-weight: 600; }
+  table.mini th:nth-child(2), table.mini td:nth-child(2) { white-space: normal; min-width: 110px; }
+  .scrollx { overflow-x: auto; margin-top: 8px; }
+
+  /* pan-cancer bars */
+  .bars { display: grid; gap: 3px; }
+  .brow { display: grid; grid-template-columns: minmax(130px, 270px) minmax(0, 1fr) 66px; gap: 10px; align-items: center; padding: 2px 6px; border-radius: 6px; font-size: 13.5px; }
+  .brow:hover { background: var(--accent-soft); }
+  .brow.focus { outline: 2px solid var(--accent); background: var(--accent-soft); }
+  .brow .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brow .name b { display: inline-block; min-width: 42px; }
+  .track { position: relative; height: 18px; }
+  .track::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .fill { position: absolute; top: 3px; bottom: 3px; border-radius: 3px; }
+  .fill.up { background: var(--up); } .fill.down { background: var(--down); } .fill.same { background: var(--same); }
+  .brow .val { text-align: right; font-variant-numeric: tabular-nums; }
+  .brow.nodata .name, .brow.nodata .val { color: var(--muted); }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin: 6px 0 12px; }
+  .dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .axis { display: grid; grid-template-columns: minmax(130px, 270px) minmax(0, 1fr) 66px; gap: 10px; padding: 0 6px; font-size: 12px; color: var(--muted); }
+  .axis div:nth-child(2) { display: flex; justify-content: space-between; }
+
+  /* heatmap */
+  .hm { border-collapse: separate; border-spacing: 1px; width: auto; font-size: 11.5px; }
+  .hm th, .hm td { padding: 0; border: none; text-align: center; }
+  .hm thead th { position: sticky; top: 0; background: var(--card); z-index: 2; padding: 4px 2px; font-weight: 600; }
+  .hm tbody th { position: sticky; left: 0; background: var(--card); text-align: left; padding: 0 10px 0 6px; font-weight: 700; z-index: 1; white-space: nowrap; }
+  .hm td { min-width: 30px; height: 22px; cursor: pointer; }
+  .hm td.na { background: repeating-linear-gradient(45deg, transparent 0 4px, var(--line) 4px 5px); cursor: default; }
+  .hm td:hover { outline: 2px solid var(--text); outline-offset: -2px; }
+  .scale { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin: 8px 0; }
+  .scale .gr { width: 180px; height: 12px; border-radius: 3px; background: linear-gradient(90deg, rgba(31,111,178,.9), rgba(128,128,128,0), rgba(194,87,12,.9)); border: 1px solid var(--line); }
+  .tabs2 { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; margin-bottom: 12px; }
+  .tabs2 button { font: inherit; font-weight: 600; background: var(--card); color: var(--muted); border: none; padding: 7px 14px; cursor: pointer; }
+  .tabs2 button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+
+  /* download designer */
+  .dz { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
+  .dz fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 12px; margin: 0 0 12px; background: var(--card); }
+  .dz legend { font-weight: 700; padding: 0 6px; }
+  .picklist { max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; columns: 2 220px; margin-top: 8px; }
+  .picklist label { display: block; break-inside: avoid; padding: 2px 0; font-size: 13.5px; }
+  .pv-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; max-height: 340px; }
+  table.pv { font-size: 12.5px; } table.pv th, table.pv td { padding: 5px 8px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  table.pv th { background: var(--head); position: sticky; top: 0; }
+  .sticky { position: sticky; top: 64px; }
+  .urlbox { display: flex; gap: 8px; margin-top: 8px; } .urlbox input { font-size: 12px; }
+
+  /* api + about */
+  pre { background: var(--head); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; font-size: 12.5px; margin: 6px 0 12px; max-height: 360px; }
+  table.doc { font-size: 13.5px; } table.doc td:first-child { white-space: nowrap; }
+  .prose { max-width: 80ch; } .prose ul { padding-left: 20px; margin: 0 0 10px; } .prose li { margin-bottom: 4px; }
+  .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .stat { display: inline-block; margin: 0 22px 6px 0; } .stat b { font-size: 1.5rem; display: block; line-height: 1.1; }
+
+  @media (max-width: 860px) {
+    .controls, .controls.six { grid-template-columns: 1fr 1fr; } .controls input[type=search] { grid-column: 1 / -1; }
+    dl { grid-template-columns: minmax(0, 1fr); gap: 2px; } dd { margin-bottom: 10px; }
+    .dz, .cols2 { grid-template-columns: minmax(0, 1fr); } .sticky { position: static; }
+    .brow, .axis { grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) 54px; gap: 6px; font-size: 12.5px; }
+    .top .in { gap: 6px; }
+    .axis { display: none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="top"><div class="in">
+  <a class="brand" href="#/home">Cell <span>Fate</span> Database</a>
+  <nav aria-label="Main">
+    <a href="#/home" data-v="home" title="Start here">Home</a>
+    <a href="#/database" data-v="database" title="Browse and filter the entries; build a download list">Browse</a>
+    <a href="#/pancancer" data-v="pancancer" title="One gene across all 33 TCGA cancer types">Pan-cancer expression</a>
+    <a href="#/heatmap" data-v="heatmap" title="All genes by all cancer types">Heatmap</a>
+    <a href="#/wiring" data-v="wiring" title="Gene combinations, crosstalk and cancer similarity">Fate wiring</a>
+    <a href="#/documentation" data-v="documentation" title="How to use the database">Documentation</a>
+    <a href="#/api" data-v="api" title="Use the data from code (REST API)">Integration</a>
+    <a href="#/download" data-v="download" title="Design and download a file">Download</a>
+    <a href="#/about" data-v="about" title="Sources, methods and limits">About</a>
+  </nav>
+</div></div>
+
+<main id="main">
+
+<!-- ============ DATABASE ============ -->
+<!-- ============ HOME ============ -->
+<section id="view-home" hidden>
+  <div class="fh" id="fh">
+    <div class="fh-bg" id="fh-bg" aria-hidden="true"></div><div class="fh-tint" id="fh-tint" aria-hidden="true"></div>
+    <div class="fh-grid">
+      <div>
+        <p class="eyebrow">Welcome to</p>
+        <h1>Cell <span>Fate</span> Database</h1>
+        <p class="lead">Genes that steer cell fate in cancer and related disorders, each with a literature-based classification, the papers behind it and measured RNA-seq expression (TCGA tumours compared with GTEx normal tissue). Free and open, no login required. Read the <a href="#/documentation">documentation</a> to get started.</p>
+        <div class="fh-search"><input id="fh-q" type="search" placeholder="Search a gene, cancer type, pathway or outcome" aria-label="Search" role="combobox" aria-expanded="false" aria-controls="fh-sug" autocomplete="off"><ul class="fh-sug" id="fh-sug" role="listbox" hidden></ul></div>
+        <div class="fh-try" id="fh-try"><span>Try</span></div>
+        <div class="fh-stats" id="home-stats" aria-label="Database size">
+          <div><b id="st-entries">&ndash;</b><span>Entries</span></div>
+          <div><b id="st-genes">&ndash;</b><span>Genes</span></div>
+          <div><b id="st-cancers">&ndash;</b><span>Cancer types and disorders</span></div>
+        </div>
+      </div>
+      <div class="fh-bloom">
+        <svg id="fh-flower" viewBox="40 60 780 600" role="group" aria-label="Fate flower: one petal per cell fate, petal length shows the number of entries"><g id="fh-petals"></g><g id="fh-labels"></g><circle class="fh-core" cx="430" cy="360" r="50"/><text class="fh-cn" id="fh-core-n" x="430" y="356" text-anchor="middle" dominant-baseline="central"></text><text class="fh-cs" x="430" y="384" text-anchor="middle">entries</text></svg>
+        <div class="fh-card" id="fh-card" aria-live="polite"></div>
+        <div class="fh-legend" id="fh-legend"></div>
+        <p class="fh-note">One petal per cell fate. Petal length is the number of entries. The flower updates as entries are added.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3>What&rsquo;s new</h3>
+  <div class="cards">
+    <div class="fcard"><span class="badge">New</span><h4>TISON-ready files</h4>
+      <p>Cell Fate Classification Files in the TISON sample layout, for the cancer state and the normal state, plus deviation-from-normal and normal-state control files.</p><a href="#/download">Open the TISON files &rarr;</a></div>
+    <div class="fcard"><span class="badge">New</span><h4>File for your gene list</h4>
+      <p>Paste the genes of your network and get a Cell Fate Classification File made for exactly those genes, with a coverage report.</p><a href="#/download">Build your file &rarr;</a></div>
+    <div class="fcard"><span class="badge">New</span><h4>Boolean logic of normal expression</h4>
+      <p>For each cancer type and cell fate, the gene combination written with AND, OR and NOT, checked against the matching normal tissue.</p><a href="#/download">Get the Boolean logic file &rarr;</a></div>
+    <div class="fcard"><span class="badge">New</span><h4>Disease category</h4>
+      <p>Every entry is labelled cancer, genetic disorder or non-disease model, and you can filter by it.</p><a href="#/database">Browse by category &rarr;</a></div>
+    <div class="fcard"><span class="badge">New</span><h4>Liver cancers</h4>
+      <p>Hepatocellular carcinoma and cholangiocarcinoma entries, each with RNA-seq against normal liver.</p><a href="#/database?q=liver">See the liver entries &rarr;</a></div>
+    <div class="fcard"><span class="badge">New</span><h4>Fate wiring and dendrogram</h4>
+      <p>Which genes go with each fate, crosstalk between fates, and a tree of how similar the cancer types are.</p><a href="#/wiring">Explore fate wiring &rarr;</a></div>
+    <div class="fcard"><span class="badge soon">Coming soon</span><h4>Drug prediction and survival</h4>
+      <p>Links from fate patterns to drug response and patient survival. Planned, not available yet.</p></div>
+  </div>
+
+  <h3>Workflow</h3>
+  <div class="card">
+    <h4 style="margin:0 0 4px">Using the REST API</h4>
+    <p class="muted" style="margin-bottom:6px">Everything on this site is served by an open, read-only API, so you can pull the same data into your own scripts.</p>
+    <a class="btn" href="#/api" style="text-decoration:none;display:inline-block">Open the API guide</a>
+    <ul class="qlinks">
+      <li><a href="#/documentation">&rarr; Read the guide to using the database</a></li>
+      <li><a href="#/database">&rarr; Browse all entries</a></li>
+      <li><a href="#/pancancer">&rarr; See one gene across all cancer types</a></li>
+      <li><a href="#/wiring">&rarr; Explore fate wiring</a></li>
+      <li><a href="#/download">&rarr; Build and download a file</a></li>
+      <li><a href="#/about">&rarr; Sources, methods and limits</a></li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ DOCUMENTATION ============ -->
+<section id="view-documentation" hidden>
+  <h2>Documentation</h2>
+  <p class="lead">How to use the Cell Fate Database, what each column and file means, and what the data can and cannot tell you.</p>
+  <div class="card prose">
+    <ol class="toc">
+      <li><a href="#/documentation" data-jump="d-start">Quick start</a></li>
+      <li><a href="#/documentation" data-jump="d-browse">Browse, search and filter</a></li>
+      <li><a href="#/documentation" data-jump="d-columns">What the columns mean</a></li>
+      <li><a href="#/documentation" data-jump="d-rna">RNA-seq: tumour vs normal</a></li>
+      <li><a href="#/documentation" data-jump="d-explore">Pan-cancer, heatmap and fate wiring</a></li>
+      <li><a href="#/documentation" data-jump="d-download">Downloading data</a></li>
+      <li><a href="#/documentation" data-jump="d-tison">TISON files and Boolean logic</a></li>
+      <li><a href="#/documentation" data-jump="d-limits">Limits</a></li>
+    </ol>
+
+    <div class="doc-sec">
+    <h3 id="d-start">Quick start</h3>
+    <ol>
+      <li>Type a gene, cancer type, pathway or outcome in the search box on the <a href="#/home">Home</a> page, or open <a href="#/database">Browse</a> and use the filters on the left.</li>
+      <li>Click any row to see the full entry: classification, outcome, the papers behind it and its RNA-seq comparison.</li>
+      <li>Tick entries to build a download list, then download them from the bar at the bottom.</li>
+    </ol>
+
+    <h3 id="d-browse">Browse, search and filter</h3>
+    <p>The filters on the left combine: pick several values in one group to see entries matching any of them, and values across groups to narrow the list. The number beside each value is how many entries match with your current choices. Search suggests gene names as you type.</p>
+
+    <h3 id="d-columns">What the columns mean</h3>
+    <ul>
+      <li><b>Disease category:</b> cancer, genetic disorder or non-disease model (a stem-cell or reprogramming model).</li>
+      <li><b>Functional class (gene role):</b> oncogene, tumour suppressor, dual role, stem-cell regulator or other, taken from the literature. The coloured chips match the legend above the table.</li>
+      <li><b>Regulatory state and expression:</b> what the literature reports for that gene in that cancer, for example gain of function with high expression.</li>
+      <li><b>Cell fate outcome and category:</b> the fate the gene steers, such as proliferation, apoptosis, differentiation or senescence.</li>
+      <li><b>Evidence type:</b> where the supporting papers come from: patient tissue, cell line, animal model, a mix, or a review. Some entries are still unspecified.</li>
+    </ul>
+
+    <h3 id="d-rna">RNA-seq: tumour vs normal</h3>
+    <p>Expression comes from the UCSC Xena &ldquo;TCGA TARGET GTEx&rdquo; resource (TOIL pipeline), as log2(normalised count + 1). For each gene and cancer type we take the median of the TCGA tumours and the median of the matching GTEx normal tissue. The <b>difference</b> is tumour minus normal in log2 units.</p>
+    <ul>
+      <li><b>Higher in tumour:</b> difference of +1 or more (about two-fold). <b>Lower in tumour:</b> &minus;1 or less. Anything in between is <b>similar to normal</b>. This rule is provisional.</li>
+      <li><b>Match quality</b> says how well the normal tissue fits the cancer. Cholangiocarcinoma, for example, is compared with normal liver, which is a rough match.</li>
+      <li>Cancer types with no matching normal tissue show a warning and no difference.</li>
+      <li>RNA level is not the same as protein activity. A mutated gene can have high RNA and no working protein, so a disagreement between the literature label and the RNA-seq is a finding, not necessarily an error.</li>
+    </ul>
+
+    <h3 id="d-explore">Pan-cancer, heatmap and fate wiring</h3>
+    <ul>
+      <li><a href="#/pancancer">Pan-cancer expression</a> shows one gene across all 33 TCGA cancer types.</li>
+      <li><a href="#/heatmap">Heatmap</a> shows all genes against all cancer types.</li>
+      <li><a href="#/wiring">Fate wiring</a> lists the gene combinations per cell fate, the crosstalk between fates, how similar the cancer types are, and a dendrogram (tree) of that similarity.</li>
+    </ul>
+
+    <h3 id="d-download">Downloading data</h3>
+    <p>The <a href="#/download">Download</a> page builds a file in three layouts: a <b>matrix</b> (rows are cancer type and fate, columns are genes), a <b>list</b> (one line per gene) and a <b>unified</b> table. Values can be Boolean (1 for high, 0 for low, blank for normal), the literature category, or the RNA-seq numbers. Entries you ticked in Browse can be downloaded exactly as chosen. Warnings appear when a file has gaps, such as no normal tissue.</p>
+
+    <h3 id="d-tison">TISON files and Boolean logic</h3>
+    <p>These files are provisional and are at cancer-type level, not per patient.</p>
+    <ul>
+      <li><b>Cell Fate Classification File:</b> follows the TISON sample layout: one row per fate, one column per gene, 1 = on, 0 = off, blank = not specified, one file per cancer type. Fate names follow TISON (Apoptosis, GrowthArrest, Proliferation&hellip;). Where an entry says a fate is evaded or bypassed, the row shows the pattern that would switch the fate on, so those values are inverted. Choose the cancer state or the normal state.</li>
+      <li><b>Deviation-from-normal file:</b> every gene in all 33 cancer types: tumour median, normal median, difference and call.</li>
+      <li><b>Normal-state control file:</b> whether each gene is on or off in the matching normal tissue, using a provisional cut-off.</li>
+      <li><b>Boolean logic file:</b> for each cancer type and fate, the gene combination with AND, OR and NOT, and whether the matching normal tissue already shows that pattern.</li>
+    </ul>
+
+    <h3>Your own gene list</h3>
+    <p>On the <a href="#/download">Download</a> page you can paste the genes of a network, choose a cancer type and get a Cell Fate Classification File for those genes only. A cell fate row is kept only if enough of your genes are curated for it (you set the minimum). The coverage report lists which genes we have and which were left blank. Optionally, gaps can be filled from RNA-seq, and those values are listed separately.</p>
+    <h3>Gene network</h3>
+    <p>The Gene network tab under <a href="#/wiring">Fate wiring</a> draws the curated genes of a cancer type or cell fate. A line joins two genes curated for the same cancer type and cell fate. It does not show activation or inhibition between genes.</p>
+
+    <h3 id="d-limits">Limits</h3>
+    <ul>
+      <li>Entries are curated from the literature and checked with automated tools, not reviewed one by one by a person.</li>
+      <li>Values describe cancer types, not individual patients.</li>
+      <li>Not medical advice. For research use.</li>
+    </ul>
+    </div>
+  </div>
+</section>
+
+<section id="view-database" hidden>
+  <h2>Browse the cell-fate database</h2>
+  <p class="lead">Genes that steer cell fate in cancer and development, with their molecular and functional classification, regulatory state, expression level, outcome and the papers behind each entry. Click any row for details and RNA-seq tumour vs normal expression.</p>
+  <div class="dbgrid">
+    <aside class="facets" aria-label="Filters">
+      <details id="facet-wrap" open>
+        <summary class="fhead">Filters <button class="linkbtn" id="reset" type="button" hidden>Clear all</button></summary>
+        <div id="facet-body"></div>
+      </details>
+    </aside>
+    <div>
+      <div class="seg" id="dis-seg" role="group" aria-label="Show cancer or non-cancer entries"></div>
+      <input id="q" type="search" list="q-list" placeholder="Search gene, cancer type, pathway, outcome…" aria-label="Search" autocomplete="off">
+      <datalist id="q-list"></datalist>
+      <div class="rolekey" style="margin-top:10px" aria-label="Gene role colours">Gene role: <span class="role oncogene">Oncogene</span><span class="role suppressor">Tumour suppressor</span><span class="role dual">Dual role</span><span class="role stem">Stem-cell regulator</span><span class="role other">Other</span></div>
+      <div class="bar"><span id="count" aria-live="polite"></span>
+        <span class="row"><button class="btn ghost" id="add-all" type="button">Add all shown to download list</button><button class="linkbtn" id="dl-open" type="button">Download all cancer types&hellip;</button></span></div>
+      <p class="scrollhint">The table is wider than the screen: scroll sideways (bar under the table, or Shift + mouse wheel) to see all columns.</p>
+      <p class="tip">Tick entries to add them to your download list. You can keep searching and adding, then download everything together from the bar at the bottom.</p>
+      <div class="wrap">
+        <table class="main">
+          <thead><tr id="head"></tr></thead>
+          <tbody id="body"></tbody>
+        </table>
+        <div id="status" class="state">Loading…</div>
+      </div>
+      <div id="tray" class="tray" hidden><span id="tray-info"></span>
+        <span class="row"><button class="btn" id="tray-dl" type="button">Download list&hellip;</button><button class="btn ghost" id="tray-clear" type="button">Clear list</button></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PAN-CANCER ============ -->
+<section id="view-pancancer" hidden>
+  <h2>Pan-cancer expression</h2>
+  <p class="lead">Pick a gene to see its RNA-seq expression in tumours of all 33 TCGA cancer types compared with matching healthy tissue from GTEx. This includes cancer types that have no entry in the cell-fate database, such as liver cancer (LIHC).</p>
+  <div class="card">
+    <form id="pc-form" class="row" autocomplete="off">
+      <label for="pc-gene" class="muted">Gene</label>
+      <input id="pc-gene" list="pc-genes" placeholder="e.g. TP53" style="max-width:200px" aria-label="Gene symbol">
+      <datalist id="pc-genes"></datalist>
+      <button class="btn" type="submit">Show</button>
+      <input id="pc-filter" type="search" placeholder="Find a cancer type, e.g. liver" style="max-width:260px" aria-label="Find a cancer type">
+      <label class="muted" for="pc-sort">Sort</label>
+      <select id="pc-sort" style="max-width:220px"><option value="diff">Tumour minus normal</option><option value="name">Cancer type (A–Z)</option><option value="tumour">Tumour expression</option></select>
+    </form>
+    <div id="pc-out" class="state">Loading…</div>
+  </div>
+</section>
+
+<!-- ============ HEATMAP ============ -->
+<section id="view-heatmap" hidden>
+  <h2>Cross-cancer summary</h2>
+  <p class="lead">Tumour minus normal expression for every gene in every TCGA cancer type. Orange means higher in tumour, blue means lower. Click a cell to open that gene.</p>
+  <div class="tabs2" role="group" aria-label="View"><button id="hm-t1" aria-pressed="true">Heatmap</button><button id="hm-t2" aria-pressed="false">Top genes in one cancer type</button></div>
+  <div id="hm-heat" class="card">
+    <div class="row"><label class="muted" for="hm-sort">Order genes by</label>
+      <select id="hm-sort" style="max-width:240px"><option value="mean">Average difference</option><option value="name">Name (A–Z)</option></select></div>
+    <div class="scale"><span>lower in tumour</span><span class="gr"></span><span>higher in tumour</span><span>(log2, capped at ±3; hatched = no matching normal)</span></div>
+    <div class="wrap" style="max-height:68vh"><table class="hm" id="hm-table"></table></div>
+  </div>
+  <div id="hm-top" class="card" hidden>
+    <div class="row"><label class="muted" for="hm-cancer">Cancer type</label><select id="hm-cancer" style="max-width:360px"></select></div>
+    <div id="hm-top-out"></div>
+  </div>
+</section>
+
+<!-- ============ FATE WIRING ============ -->
+<section id="view-wiring" hidden>
+  <h2>Fate wiring</h2>
+  <p class="lead">Which genes work together to steer each cell fate in a cancer type, which genes sit in more than one fate (crosstalk), and which cancer types have the most alike wiring. Built from the curated entries.</p>
+  <div class="tabs2" role="group" aria-label="Wiring view"><button id="w-t1" aria-pressed="true">Gene combinations</button><button id="w-t2" aria-pressed="false">Crosstalk</button><button id="w-t3" aria-pressed="false">Cancer similarity</button><button id="w-t4" aria-pressed="false">Dendrogram</button><button id="w-t5" aria-pressed="false">Gene network</button></div>
+  <div class="rolekey">Gene role: <span class="role oncogene">Oncogene</span><span class="role suppressor">Tumour suppressor</span><span class="role dual">Dual role</span><span class="role stem">Stem-cell regulator</span><span class="role other">Other</span> &nbsp; &uarr; high &nbsp; &darr; low or absent</div>
+  <div class="card" id="w-p1">
+    <div class="row"><label class="muted" for="w-c1">Cancer type</label><select id="w-c1" style="max-width:380px"></select>
+      <a class="btn ghost" id="w-csv1" style="text-decoration:none">Download CSV for this cancer</a><a class="btn ghost" id="w-csv-all" style="text-decoration:none" href="/api/fate-combinations?fmt=csv">CSV for all cancers</a></div>
+    <div id="w-out1" style="margin-top:14px"></div>
+  </div>
+  <div class="card" id="w-p2" hidden>
+    <div class="row"><label class="muted" for="w-c2">Cancer type</label><select id="w-c2" style="max-width:380px"></select></div>
+    <div id="w-out2" style="margin-top:14px"></div>
+  </div>
+  <div class="card" id="w-p3" hidden>
+    <div class="row"><label class="muted" for="w-c3">Show</label><select id="w-c3" style="max-width:380px"></select></div>
+    <p class="hint flush" style="margin-top:8px">Similarity is the overlap of the genes curated for two cancer types (Jaccard: shared genes divided by all genes in either). It is only as complete as the entries, so cancer types with few entries score low.</p>
+    <div id="w-out3"></div>
+  </div>
+  <div class="card" id="w-p5" hidden>
+    <div class="row"><label class="muted" for="w-c5">Cancer type</label><select id="w-c5" style="max-width:340px"></select>
+      <label class="muted" for="w-f5">Cell fate</label><select id="w-f5" style="max-width:240px"></select></div>
+    <p class="hint" style="margin:8px 0">Each dot is a gene, coloured by its role. A line joins two genes that are curated for the <b>same cancer type and cell fate</b>. This shows which genes belong together; it does not show activation or inhibition between them. Hover a dot or a line for details.</p>
+    <div id="w-out5"></div>
+  </div>
+  <div class="card" id="w-p4" hidden>
+    <p class="hint flush">Cancer types that share more genes are joined closer to the right of the tree. Joins at 0% mean no shared genes. Only cancer types with at least 2 entries are included, so the tree grows as entries are added.</p>
+    <div id="w-out4"></div>
+  </div>
+</section>
+
+<!-- ============ DOWNLOAD ============ -->
+<section id="view-download" hidden>
+  <h2>Download</h2>
+  <p class="lead">Pick what you need. <b>Tab 1</b> has the Cell Fate Classification file that you upload in TISON.</p>
+  <div class="dtabs" role="tablist" aria-label="Download options">
+    <button type="button" class="dtab on" role="tab" data-p="dp-class" aria-selected="true"><b>1. Classification file for TISON</b><small>The file TISON needs</small></button>
+    <button type="button" class="dtab" role="tab" data-p="dp-tison" aria-selected="false"><b>2. Other TISON files</b><small>Rules, normal state, deviation</small></button>
+    <button type="button" class="dtab" role="tab" data-p="dp-custom" aria-selected="false"><b>3. Custom data table</b><small>Choose your own layout</small></button>
+  </div>
+  <div id="dp-class" class="dpanel">
+    <p class="hint flush">Two ways to get the same kind of file: for your own list of genes (A), or for every gene we have in one cancer type (B).</p>
+  <section class="card glbox" id="gl-box">
+    <h3 style="margin-top:0">A. Classification file for your gene list <span class="tag">tuned to your network</span></h3>
+    <p>Paste the genes of your network. You get a file whose columns are exactly your genes, in your order, with a row for each cell fate (for example Proliferation, Apoptosis) that your genes can support. Genes we have no entry for are left blank, and a coverage report shows what was left out.</p>
+    <textarea id="gl-genes" aria-label="Genes of your network" placeholder="TP53, BAX, CDKN1A, BCL2 (commas, spaces or one per line)"></textarea>
+    <div class="row">
+      <select id="gl-cancer" aria-label="Cancer type"></select>
+      <select id="gl-state" aria-label="State"><option value="tumour">Cancer state</option><option value="normal">Normal state</option></select>
+    </div>
+    <details class="adv" style="margin:8px 0"><summary>Advanced options</summary>
+      <div class="row" style="margin-top:8px">
+        <label>Minimum genes per fate <input id="gl-min" type="number" min="1" max="20" value="1"></label>
+        <label><input id="gl-fill" type="checkbox"> Fill gaps from RNA-seq</label>
+      </div>
+      <p class="hint">Minimum genes per fate hides a fate row unless at least that many of your genes have an entry for it. &ldquo;Fill gaps from RNA-seq&rdquo; adds a 1 or 0 for network genes with no entry for a fate, taken from tumour-versus-normal RNA-seq. Those values are not from the literature, and the report lists them.</p>
+    </details>
+    <div class="row">
+      <button class="btn ghost" type="button" id="gl-sum">Which fates do my genes affect? (all cancer types)</button>
+      <a class="btn ghost" id="gl-sumdl" href="#" download>Download this summary</a>
+    </div>
+    <div class="row">
+      <button class="btn ghost" type="button" id="gl-check">Check coverage</button>
+      <a class="btn" id="gl-dl" href="#" download>Download classification file (selected cancer type)</a>
+    </div>
+    <div class="glreport" id="gl-report" aria-live="polite"></div>
+  </section>
+<script>
+(function(){
+  var $g=function(i){return document.getElementById(i);};
+  function qs(){ var p=new URLSearchParams({genes:$g("gl-genes").value,cancer_type:$g("gl-cancer").value,state:$g("gl-state").value,min_genes:$g("gl-min").value||"1",fill_from_rnaseq:$g("gl-fill").checked?"true":"false"}); return p; }
+  function upd(){ $g("gl-dl").href="/api/cell-fate-file?"+qs().toString(); $g("gl-sumdl").href="/api/gene-fate-summary?genes="+encodeURIComponent($g("gl-genes").value); }
+  function li(parent,label,items){ if(!items||!items.length) return; var d=document.createElement("div"); d.textContent=label+": "+items.join(", "); parent.appendChild(d); }
+  fetch("/api/cancer-types").then(function(r){return r.json();}).then(function(j){
+    var s=$g("gl-cancer"); j.forEach(function(c){var o=document.createElement("option"); o.value=c.cancer_type; o.textContent=c.cancer_type+" ("+c.entries+")"; s.appendChild(o);});
+    var best=j.slice().sort(function(a,b){return b.entries-a.entries;})[0]; if(best) s.value=best.cancer_type; upd();
+  }).catch(function(){});
+  ["gl-genes","gl-cancer","gl-state","gl-min","gl-fill"].forEach(function(id){ $g(id).addEventListener("input",upd); $g(id).addEventListener("change",upd); });
+  $g("gl-sumdl").addEventListener("click",function(e){ if(!$g("gl-genes").value.trim()){ e.preventDefault(); $g("gl-report").textContent="Please paste at least one gene first."; } });
+  $g("gl-sum").addEventListener("click",function(){
+    var out=$g("gl-report"); out.textContent="Checking\u2026";
+    if(!$g("gl-genes").value.trim()){ out.textContent="Please paste at least one gene first."; return; }
+    fetch("/api/gene-fate-summary?fmt=json&genes="+encodeURIComponent($g("gl-genes").value)).then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); }).then(function(x){
+      out.textContent="";
+      if(!x.ok){ out.textContent=(x.j&&x.j.detail)||"Could not build the summary."; return; }
+      var c=x.j.coverage, h=document.createElement("div"); h.style.fontWeight="600";
+      h.textContent=c.genes_found+" of "+c.genes_given+" genes have at least one entry in the database."; out.appendChild(h);
+      var f=Object.keys(c.genes_per_fate).map(function(k){return k+" ("+c.genes_per_fate[k]+")";}); li(out,"Genes per cell fate",f);
+      li(out,"Not in the database",c.not_in_database.length>60?c.not_in_database.slice(0,60).concat(["\u2026 and "+(c.not_in_database.length-60)+" more (full list in the download)"]):c.not_in_database);
+      if(!x.j.rows.length){ var w=document.createElement("div"); w.textContent="None of these genes has an entry yet, so no fate can be shown."; out.appendChild(w); return; }
+      var t=document.createElement("table"), tr=document.createElement("tr");
+      ["Gene","Cancer type","Cell fate","Role","Regulatory state","Expression","Outcome (if different from fate)"].forEach(function(n){ var th=document.createElement("th"); th.textContent=n; tr.appendChild(th); }); t.appendChild(tr);
+      x.j.rows.slice(0,300).forEach(function(r){ var tr2=document.createElement("tr"); var same=(r[6]||"").toLowerCase().replace(/[^a-z]/g,"")===(r[2]||"").toLowerCase().replace(/[^a-z]/g,""); r.forEach(function(v,i){ var td=document.createElement("td"); td.textContent=(i===6&&same)?"":v; tr2.appendChild(td); }); t.appendChild(tr2); });
+      var wrap=document.createElement("div"); wrap.style.overflowX="auto"; wrap.appendChild(t); out.appendChild(wrap);
+      if(x.j.rows.length>300){ var m=document.createElement("div"); m.textContent="Showing the first 300 of "+x.j.rows.length+" rows. Download the summary for all of them."; out.appendChild(m); }
+    }).catch(function(){ out.textContent="Could not reach the server. Please try again in a minute."; });
+  });
+  $g("gl-dl").addEventListener("click",function(e){ if(!$g("gl-genes").value.trim()){ e.preventDefault(); $g("gl-report").textContent="Please paste at least one gene first."; } });
+  $g("gl-check").addEventListener("click",function(){
+    var out=$g("gl-report"); out.textContent="Checking\u2026";
+    if(!$g("gl-genes").value.trim()){ out.textContent="Please paste at least one gene first."; return; }
+    var p=qs(); p.set("fmt","json");
+    fetch("/api/cell-fate-file?"+p.toString()).then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); }).then(function(x){
+      out.textContent="";
+      if(!x.ok){ out.textContent=(x.j&&x.j.detail)||"Could not build the file."; return; }
+      var c=x.j.coverage, h=document.createElement("div"); h.style.fontWeight="600";
+      h.textContent=c.curated_in_this_cancer_type.length+" of "+c.genes_given+" genes have an entry in "+c.cancer_type+" ("+Math.round(c.share_of_genes_with_a_curated_entry*100)+"%)."; out.appendChild(h);
+      li(out,"Curated in this cancer type",c.curated_in_this_cancer_type);
+      li(out,"In the database, but for other cancer types",c.in_database_but_other_cancer_types);
+      li(out,"RNA-seq only",c.rnaseq_only);
+      li(out,"Not in the database (left blank)",c.not_in_database);
+      li(out,"Cell fate rows kept",c.fates_kept);
+      li(out,"Dropped (fewer than "+c.min_genes+" genes)",c.fates_dropped_too_few_genes);
+      li(out,"Filled from RNA-seq",c.filled_from_rnaseq);
+      if(!c.fates_kept.length){ var w=document.createElement("div"); w.textContent="No cell fate row could be built. Try a lower minimum, another cancer type, or tick the RNA-seq fill."; out.appendChild(w); return; }
+      var t=document.createElement("table"), tr=document.createElement("tr");
+      x.j.header.forEach(function(g,i){ var th=document.createElement("th"); th.textContent=i?g:"Cell fate"; tr.appendChild(th); }); t.appendChild(tr);
+      x.j.rows.forEach(function(r){ var tr2=document.createElement("tr"); r.forEach(function(v){ var td=document.createElement("td"); td.textContent=v; tr2.appendChild(td); }); t.appendChild(tr2); });
+      var wrap=document.createElement("div"); wrap.style.overflowX="auto"; wrap.appendChild(t); out.appendChild(wrap);
+    }).catch(function(){ out.textContent="Could not reach the server. Please try again in a minute."; });
+  });
+})();
+</script>
+  <section class="card tcbox" id="tc-box">
+    <div class="tisonclass">
+      <h3 style="margin-top:0">Classification file for a whole cancer type</h3>
+      <p class="hint" style="margin:0 0 6px">Same layout as the TISON sample files: one row per cell fate, one column per gene, 1 = on, 0 = off, blank = not specified. TISON files are per cancer type. Fate names follow TISON (Apoptosis, GrowthArrest, Proliferation&hellip;). Where an entry says a fate is evaded or bypassed, the row shows the pattern that would switch that fate on (the file's notes list which genes were inverted).</p>
+      <div class="row tisonrow">
+        <select id="tc-cancer" aria-label="Cancer type"></select>
+        <select id="tc-state" aria-label="State"><option value="tumour">Cancer state (from the curated entries)</option><option value="normal">Normal state (from normal tissue RNA-seq)</option></select>
+        <a class="btn" id="tc-go" href="#" download>Download classification file</a>
+        <a class="btn ghost" id="tc-pkg" href="#" download>Download package (zip: files + rule basis)</a>
+      </div>
+    </div>
+  </section>
+<script>
+(function(){
+  var sel=document.getElementById("tc-cancer"), st=document.getElementById("tc-state"), a=document.getElementById("tc-go"), pk=document.getElementById("tc-pkg");
+  function upd(){ pk.href="/api/tison/classification-package?cancer_type="+encodeURIComponent(sel.value); a.href="/api/tison/classification?cancer_type="+encodeURIComponent(sel.value)+"&state="+st.value; }
+  fetch("/api/cancer-types").then(function(r){return r.json();}).then(function(j){
+    sel.innerHTML=""; j.forEach(function(c){ var o=document.createElement("option"); o.value=c.cancer_type; o.textContent=c.cancer_type+" ("+c.entries+")"; sel.appendChild(o); }); upd();
+  }).catch(function(){});
+  sel.onchange=upd; st.onchange=upd;
+})();
+</script>
+  </div>
+  <div id="dp-tison" class="dpanel" hidden>
+  <section class="card tisonbox" id="tison-box">
+    <h3 style="margin-top:0">Other TISON files <span class="tag">advanced</span></h3>
+    <p>Extra files for TISON users who need more than the classification file. The layout is provisional until TISON's own input format is confirmed. All values are at <b>cancer-type level</b> (median of TCGA tumours vs GTEx normal tissue), not per patient.</p>
+    <div class="row tisonrow">
+      <a class="btn" href="/api/tison/cell-fate" download>Cell-fate file (Boolean + deviation)</a>
+      <a class="btn" href="/api/tison/deviation" download>Deviation-from-normal file</a>
+      <a class="btn" href="/api/tison/normal-state" download>Normal-state control file</a>
+      <a class="btn ghost" href="/api/tison/normal-state?layout=matrix" download>Normal-state (matrix)</a>
+      <a class="btn" href="/api/tison/logic" download>Boolean logic file (AND / OR / NOT)</a>
+    </div>
+    <ul class="hint" style="margin:8px 0 0 18px">
+      <li><b>Package (zip):</b> for one cancer type: the classification file (cancer state), its normal-state counterpart, and a sheet with the Boolean rule behind every fate row and whether normal tissue matches it. The two classification files are ready to upload in TISON.</li>
+      <li><b>Cell-fate file:</b> one line per entry: cancer type, cell fate, gene, role, Boolean (1/0), tumour and normal medians, log2 difference, high/low/similar call.</li>
+      <li><b>Deviation-from-normal file:</b> every gene in all 33 TCGA cancer types: tumour median, normal median, log2 difference, call and how well the normal tissue matches.</li>
+      <li><b>Boolean logic file:</b> for each cancer type and cell fate, the gene combination that switches the fate on, written with AND, OR and NOT (AND = all genes together, OR = any one gene), and whether the matching <i>normal</i> tissue already shows that pattern ("matches the full rule", "part", "does not match", or "no normal data").</li>
+      <li><b>Normal-state control file:</b> the same gene combinations, but showing whether each gene is on (1) or off (0) in the matching <i>normal</i> tissue. The on/off cut-off is provisional: by default a gene counts as on if it is above its own median across normal tissues (<code>mode=relative</code>); a fixed cut-off is available with <code>mode=absolute</code> and <code>on_threshold</code>.</li>
+    </ul>
+  </section>
+  </div>
+  <div id="dp-custom" class="dpanel" hidden>
+    <p class="hint flush">Build a table of the database entries in the layout you want. Choose the layout, filter the rows, check the preview and download.</p>
+  <div class="dz">
+    <div>
+      <fieldset><legend>1. File layout</legend>
+        <label class="opt"><input type="radio" name="dz-layout" value="matrix" checked> Matrix</label>
+        <p class="hint">One row per cancer type and cell fate, one column per gene (the reference layout).</p>
+        <label class="opt"><input type="radio" name="dz-layout" value="list"> Simple list</label>
+        <p class="hint">One row per gene: cancer type, cell fate, gene, value. Easy to copy and paste.</p>
+        <label class="opt"><input type="radio" name="dz-layout" value="unified"> Unified list</label>
+        <p class="hint">One row per gene with the Boolean value, RNA-seq tumour and normal medians and the log2 difference together.</p>
+      </fieldset>
+      <fieldset><legend>2. What to include</legend>
+        <div id="dz-scope"></div>
+        <details open><summary><strong>Cancer types</strong> <span class="muted" id="dz-ccount"></span></summary>
+          <div class="row" style="margin-top:8px"><input id="dz-csearch" type="search" placeholder="Filter list…" style="max-width:220px" aria-label="Filter cancer types"><button type="button" class="linkbtn" id="dz-call">All</button><button type="button" class="linkbtn" id="dz-cnone">None</button></div>
+          <div class="picklist" id="dz-clist"></div></details>
+        <p style="margin:12px 0 4px"><strong>Cell fate categories</strong></p><div id="dz-fates"></div>
+        <p style="margin:6px 0 4px"><strong>Genes</strong> <span class="muted">(leave empty for all)</span></p>
+        <textarea id="dz-genes" rows="2" placeholder="TP53, MYC, KRAS"></textarea>
+      </fieldset>
+      <fieldset id="fs-values"><legend>3. Values in the cells</legend>
+        <label class="opt"><input type="radio" name="dz-values" value="boolean" checked> Boolean (1 / 0)</label>
+        <p class="hint">high = 1; low and absent or low = 0; normal is left blank.</p>
+        <label class="opt"><input type="radio" name="dz-values" value="category"> High / low labels</label>
+        <p class="hint">The expression level recorded in the database.</p>
+        <label class="opt"><input type="radio" name="dz-values" value="exact"> Exact values (RNA-seq, tumour)</label>
+        <p class="hint">Median log2(norm count + 1) in the matching TCGA tumour type(s).</p>
+        <label class="opt"><input type="radio" name="dz-values" value="difference"> Tumour minus normal (RNA-seq)</label>
+        <p class="hint">log2 difference against matching GTEx normal tissue. +1 means 2-fold higher.</p>
+        <label class="opt"><input type="radio" name="dz-values" value="rnaseq_category"> High / low / similar from RNA-seq</label>
+        <p class="hint">At least 2-fold above or below normal (provisional rule).</p>
+      </fieldset>
+      <fieldset id="fs-label"><legend>4. Row label and extra columns</legend>
+        <p class="hint flush" style="margin-bottom:6px">The first column labels each row. Choose what it contains (at least one):</p>
+        <label class="chip"><input type="checkbox" id="dz-lab-cancer" checked> Cancer type</label><label class="chip"><input type="checkbox" id="dz-lab-fate" checked> Cell fate</label>
+        <span class="row" style="display:inline-flex;margin-left:6px"><label for="dz-sep" class="muted">separator</label><select id="dz-sep" style="width:auto"><option value=" | ">|</option><option value=" - ">-</option><option value=" / ">/</option><option value="__">__</option></select></span>
+        <p style="margin:8px 0 4px"><strong>Extra columns at the end</strong></p>
+        <label class="chip"><input type="checkbox" class="dz-extra" value="cancer_type"> Cancer type</label><label class="chip"><input type="checkbox" class="dz-extra" value="cell_fate"> Cell fate</label><label class="chip"><input type="checkbox" class="dz-extra" value="evidence_type"> Evidence type</label><label class="chip"><input type="checkbox" class="dz-extra" value="tissue_type"> Tissue</label>
+      </fieldset>
+      <fieldset><legend>5. Options</legend>
+        <div id="dz-matrixopts">
+        <label class="opt"><input type="checkbox" id="dz-merge"> Merge rows with the same label</label>
+        <p class="hint">Useful when the cancer type is left out of the label. Values that disagree are left blank.</p>
+        <label class="opt"><input type="checkbox" id="dz-drop"> Leave out empty rows and genes</label>
+        <p class="hint">Removes rows and gene columns that have no value.</p></div>
+        <p style="margin:10px 0 0" class="row"><label for="dz-fmt" class="muted">File format</label><select id="dz-fmt" style="width:auto"><option value="csv">CSV (Excel)</option><option value="tsv">TSV (tab separated)</option></select></p>
+      </fieldset>
+    </div>
+    <div class="sticky">
+      <div class="card">
+        <h3 style="margin-top:0">Preview</h3>
+        <div id="pv-warn" class="warnbox" hidden></div>
+        <div id="pv-msg" class="muted" style="margin-bottom:8px"></div>
+        <div class="pv-wrap"><table class="pv" id="pv"></table></div>
+        <p class="row" style="margin-top:14px"><button class="btn" id="dz-go">Download file</button><button class="btn ghost" id="dz-copy" type="button">Copy API link</button></p>
+        <div class="urlbox"><input id="dz-url" readonly aria-label="API link for this file"></div>
+        <p class="hint flush" style="margin-top:6px">The link above gives exactly this file from the API, for use in scripts.</p>
+      </div>
+    </div>
+  </div>
+  </div>
+<script>
+(function(){
+  var tabs=document.querySelectorAll(".dtab");
+  tabs.forEach(function(t){ t.addEventListener("click",function(){
+    tabs.forEach(function(x){ var on=x===t; x.classList.toggle("on",on); x.setAttribute("aria-selected",String(on)); document.getElementById(x.dataset.p).hidden=!on; });
+  }); });
+})();
+</script>
+</section>
+
+<!-- ============ API ============ -->
+<section id="view-api" hidden>
+  <h2>Integration (REST API)</h2>
+  <p class="lead">Everything on this site is served by an open, read-only REST API. No account or key is needed, and any website or script may call it. Responses are JSON unless noted.</p>
+  <div class="card prose">
+    <p><strong>Base URL:</strong> <code id="api-base"></code></p>
+    <p><a id="api-docs" target="_blank" rel="noopener">Interactive documentation (try every endpoint)</a> &middot; <a id="api-spec" target="_blank" rel="noopener">OpenAPI specification</a></p>
+    <div class="scrollx"><table class="doc">
+      <thead><tr><th>Endpoint</th><th>What it returns</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET /api/health</code></td><td>Status and number of entries.</td></tr>
+        <tr><td><code>GET /api/genes</code></td><td>Entries. Filters: <code>q</code>, <code>cancer_type</code>, <code>cell_fate_category</code>, <code>functional_classification</code>, <code>regulatory_state</code>, <code>expression_level</code>, <code>evidence_type</code>, <code>disease_category</code>.</td></tr>
+        <tr><td><code>GET /api/genes/symbol/{symbol}</code></td><td>All entries for one gene.</td></tr>
+        <tr><td><code>GET /api/genes/{id}</code></td><td>One entry, with its evidence text.</td></tr>
+        <tr><td><code>GET /api/genes/{id}/expression</code></td><td>Tumour vs normal expression for one entry (its gene in its cancer type).</td></tr>
+        <tr><td><code>GET /api/cancer-types</code></td><td>Cancer types, entry counts, and the TCGA / GTEx groups they are matched to.</td></tr>
+        <tr><td><code>GET /api/filters</code></td><td>Values available for each filter.</td></tr>
+        <tr><td><code>GET /api/expression/genes</code></td><td>Genes with RNA-seq data.</td></tr>
+        <tr><td><code>GET /api/expression/gene/{symbol}</code></td><td>One gene across all 33 TCGA cancer types (including liver, LIHC) vs matching GTEx normal.</td></tr>
+        <tr><td><code>GET /api/expression/matrix</code></td><td>All genes by all cancer types (<code>metric</code> = difference, tumour or normal).</td></tr>
+        <tr><td><code>GET /api/fate-combinations</code></td><td>Genes per cell fate per cancer type (<code>cancer_type</code>, <code>fmt</code> = json or csv).</td></tr>
+        <tr><td><code>GET /api/crosstalk</code></td><td>Genes found in more than one cell fate, and the genes shared by each pair of fates.</td></tr>
+        <tr><td><code>GET /api/similarity</code></td><td>Cancer types ranked by how many genes they share.</td></tr>
+        <tr><td><code>GET /api/gene-fate-summary</code></td><td>Which cell fates each gene of a list is linked to, across all cancer types (<code>genes</code>, optional <code>cancer_type</code>, <code>fmt</code>). Reports genes that are not in the database.</td></tr>
+        <tr><td><code>GET /api/cell-fate-file</code></td><td>Cell Fate Classification File for a gene list (<code>genes</code>, <code>cancer_type</code>, <code>state</code>, <code>min_genes</code>, <code>fill_from_rnaseq</code>, <code>fmt</code>). Columns are your genes in your order, with a coverage report in JSON mode.</td></tr>
+        <tr><td><code>GET /api/tison/classification</code></td><td>Cell Fate Classification File in the TISON sample layout (<code>cancer_type</code> required, <code>state</code> = tumour or normal, <code>fate_names</code> = tison or original, <code>mode</code>, <code>on_threshold</code>).</td></tr>
+        <tr><td><code>GET /api/tison/logic</code></td><td>Boolean AND / OR / NOT rule per cancer type and cell fate, checked against normal tissue (<code>cancer_type</code>, <code>mode</code>, <code>on_threshold</code>, <code>fmt</code>).</td></tr>
+        <tr><td><code>GET /api/tison/cell-fate</code></td><td>TISON cell-fate file: Boolean + RNA-seq deviation per entry (<code>cancer_type</code>, <code>fmt</code>). Provisional layout.</td></tr>
+        <tr><td><code>GET /api/tison/deviation</code></td><td>Deviation from normal for every gene and TCGA cancer type (<code>cancer</code> = code like LIHC, <code>gene</code>, <code>fmt</code>).</td></tr>
+        <tr><td><code>GET /api/genes/{id}/logic</code></td><td>Boolean rule for the cell fate of one entry and whether the matching normal tissue fits it.</td></tr>
+        <tr><td><code>GET /api/tison/classification-package</code></td><td>Zip for one cancer type: classification file (cancer and normal state) plus the Boolean rules behind each fate row (<code>cancer_type</code>, <code>mode</code>).</td></tr>
+        <tr><td><code>GET /api/tison/normal-state</code></td><td>Normal-state control file: gene on/off in normal tissue (<code>cancer_type</code>, <code>layout</code> = list or matrix, <code>mode</code> = relative (default) or absolute, <code>on_threshold</code>).</td></tr>
+        <tr><td><code>GET /api/download</code></td><td>The cell-fate file as CSV or TSV. Options: <code>layout</code> (matrix, list or unified), <code>values</code>, <code>cancers</code>, <code>fates</code>, <code>genes</code>, <code>label_parts</code>, <code>label_sep</code>, <code>extras</code>, <code>merge</code>, <code>drop_empty</code>, <code>fmt</code>, <code>ids</code>.</td></tr>
+        <tr><td><code>GET /api/download/preview</code></td><td>The first rows of that file as JSON.</td></tr>
+      </tbody></table></div>
+    <h3>Examples</h3>
+    <p class="muted">Command line:</p><pre id="ex-curl"></pre>
+    <p class="muted">Python:</p><pre id="ex-py"></pre>
+    <p class="muted">R:</p><pre id="ex-r"></pre>
+    <h3>Try it</h3>
+    <div class="row"><button class="btn ghost" data-try="/api/health">Health</button><button class="btn ghost" data-try="/api/expression/gene/TP53">TP53 across cancers</button><button class="btn ghost" data-try="/api/download/preview?label_parts=fate&extras=cancer_type&max_cols=5">Download preview</button></div>
+    <pre id="api-try" hidden></pre>
+    <p class="muted">Expression values are log2(norm count + 1). The service sleeps when idle, so the first call after a quiet period can take 10–20 seconds.</p>
+  </div>
+</section>
+
+<!-- ============ ABOUT ============ -->
+<section id="view-about" hidden>
+  <h2>About</h2>
+  <div class="card prose">
+    <div id="about-stats"></div>
+    <h3>What this is</h3>
+    <p>A research reference of genes that steer cell fate (proliferation, apoptosis, differentiation, senescence and so on) in cancer, related disorders and development, each linked to a cancer type, a literature-based classification and supporting references. It is paired with measured RNA-seq expression so the literature labels can be compared with data. It is not medical advice.</p>
+    <h3>Cell-fate entries</h3>
+    <ul>
+      <li>Each entry is one gene in one cancer type, with molecular and functional classification, regulatory state, expression level, cell-fate outcome, pathway and evidence.</li>
+      <li>Each entry lists the papers behind it (PubMed, PMC or DOI links), with a short note on the model system. Evidence type (cell line, animal model, patient tissue, review, mixed) is shown for each entry; these tags are a first draft and are being checked against the papers.</li>
+      <li>The expression level and regulatory state describe what the literature reports, often loss or gain of function, which is not always the same as mRNA level.</li>
+    </ul>
+    <h3>RNA-seq expression</h3>
+    <ul>
+      <li><b>Tumour:</b> TCGA primary tumours (33 cancer types). <b>Normal:</b> healthy tissue from GTEx. Both come from the UCSC Xena &ldquo;TCGA TARGET GTEx&rdquo; resource, where the two projects were re-processed with the same pipeline so that they can be compared.</li>
+      <li>Values are log2(norm count + 1). A difference of 1 means 2-fold. Each number is the <b>median</b> of the samples in a group, shown with the sample count and the interquartile range.</li>
+      <li>Each TCGA cancer type is paired with a matching GTEx tissue (for example liver cancer with GTEx liver; colon cancer with transverse colon, because sigmoid colon samples are mostly muscle). Match quality is shown as high, medium or low, and some cancers have no GTEx match.</li>
+      <li><b>Provisional rule:</b> &ldquo;higher in tumour&rdquo; means the tumour median is at least 2-fold above normal, &ldquo;lower&rdquo; at least 2-fold below, otherwise &ldquo;similar&rdquo;.</li>
+    </ul>
+    <h3>Limits to keep in mind</h3>
+    <ul>
+      <li>Bulk RNA-seq averages many cell types in a sample, and subtypes can hide inside one cancer type (for example all breast cancers are pooled).</li>
+      <li>RNA level is not protein activity: a mutated tumour suppressor such as TP53 can have high RNA and no function, so literature labels and RNA-seq can disagree.</li>
+      <li>GTEx donors are not the TCGA patients, and some groups are small (the sample count is always shown).</li>
+      <li>Several cancer types and syndromes in the database have no TCGA cohort, so they have no RNA-seq comparison.</li>
+    </ul>
+    <h3>Data sources</h3>
+    <ul>
+      <li>TCGA: Weinstein et al., The Cancer Genome Atlas Pan-Cancer analysis project, <i>Nature Genetics</i> 2013.</li>
+      <li>GTEx: The GTEx Consortium, <i>Science</i> 2020.</li>
+      <li>Toil re-processing: Vivian et al., <i>Nature Biotechnology</i> 2017. UCSC Xena: Goldman et al., <i>Nature Biotechnology</i> 2020.</li>
+      <li>Literature references are linked inside each entry (PubMed / PMC / DOI).</li>
+    </ul>
+    <h3>Technology</h3>
+    <p>MariaDB database, a read-only FastAPI service and this website, hosted on Vercel. See the <a href="#/api">API page</a> for programmatic access.</p>
+  </div>
+</section>
+</main>
+
+<footer>&copy; 2026 Cell Fate Database &middot; Free and open, no login required &middot; A research reference, not medical advice &middot; Expression values come from UCSC Xena (TCGA TARGET GTEx).</footer>
+
+<dialog id="dlg">
+  <div class="dhead">
+    <div><h2 id="d-title"></h2><div class="sub" id="d-sub"></div></div>
+    <button class="x" id="d-close" aria-label="Close">&times;</button>
+  </div>
+  <div class="dbody"><dl id="d-body"></dl></div>
+</dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const pretty = s => (s || "").replace(/_/g, " ");
+const f2 = v => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(2);
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  kids.forEach(k => n.append(k));
+  return n;
+};
+const callText = { high: "higher in tumour", low: "lower in tumour", similar: "similar to normal" };
+
+async function fetchJSON(url, statusEl, tries = 4) {
+  // The serverless database may be asleep; retry a few times while it wakes up.
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetch(url);
+      if (r.ok) return await r.json();
+      if (r.status !== 503 || i >= tries) throw new Error("Server responded " + r.status);
+    } catch (e) { if (i >= tries) throw e; }
+    if (statusEl) statusEl.textContent = "Waking up the database… (attempt " + (i + 1) + " of " + tries + ")";
+    await new Promise(r => setTimeout(r, 4000));
+  }
+}
+const download = (name, text, type = "text/csv") => {
+  const a = el("a", { href: URL.createObjectURL(new Blob(["﻿" + text], { type })), download: name });
+  document.body.append(a); a.click(); a.remove();
+};
+
+/* ---------------- router ---------------- */
+const VIEWS = ["home", "database", "pancancer", "heatmap", "wiring", "documentation", "api", "download", "about"];
+const TITLES = { home: "Home", documentation: "Documentation", database: "Browse", pancancer: "Pan-cancer expression", heatmap: "Heatmap", wiring: "Fate wiring", download: "Download builder", api: "Integration (API)", about: "About" };
+const inited = {};
+const hashParams = () => new URLSearchParams((location.hash.split("?")[1] || ""));
+function route() {
+  const name = (location.hash || "#/home").replace(/^#\/?/, "").split("?")[0];
+  const v = VIEWS.includes(name) ? name : "home";
+  VIEWS.forEach(n => $("view-" + n).hidden = n !== v);
+  document.querySelectorAll("nav a").forEach(a => a.dataset.v === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  document.title = (v === "home" ? "" : TITLES[v] + " · ") + "Cell Fate Database";
+  window.scrollTo(0, 0);
+  if (views[v]) views[v](!inited[v]);
+  inited[v] = true;
+}
+window.addEventListener("hashchange", route);
+
+/* ---------------- database view ---------------- */
+const COLS = [
+  ["gene_symbol", "Gene"], ["cancer_type", "Cancer type"], ["disease_category", "Disease"], ["tissue_type", "Tissue"], ["molecular_classification", "Molecular class"],
+  ["functional_classification", "Functional class"], ["regulatory_state", "Regulatory state"],
+  ["expression_level", "Expression"], ["cell_fate_outcome", "Cell fate outcome"], ["evidence_type", "Evidence type"], ["evidence_omics", "RNA-seq type"]
+];
+const OMICS_LABEL = { bulk: "Bulk RNA-seq", single_cell: "Single-cell RNA-seq", not_stated: "Not stated" };
+const lab = (col, v) => col === "evidence_omics" ? (OMICS_LABEL[v] || pretty(v)) : pretty(v);
+const FACETS = [
+  ["disease_category", "Disease category", true], ["cancer_type", "Cancer type", true], ["cell_fate_category", "Cell fate", true], ["functional_classification", "Function", false],
+  ["regulatory_state", "Regulatory state", true], ["expression_level", "Expression level", true], ["evidence_type", "Evidence type", false], ["evidence_omics", "RNA-seq type", true]
+];
+const sel = {}; FACETS.forEach(([c]) => sel[c] = new Set());
+const facetRefs = {};
+let cart = new Set();
+try { cart = new Set(JSON.parse(sessionStorage.getItem("cfdb_cart") || "[]")); } catch (e) { /* storage unavailable: keep in memory */ }
+const saveCart = () => { try { sessionStorage.setItem("cfdb_cart", JSON.stringify([...cart])); } catch (e) { /* ignore */ } };
+let rows = [], sort = { key: "gene_symbol", dir: 1 };
+
+function roleOf(fc) {
+  const t = (fc || "").toLowerCase(), onc = t.includes("oncogene"), tsg = t.includes("suppressor");
+  if ((onc && tsg) || (t.includes("dual") && (onc || tsg))) return "dual";
+  return onc ? "oncogene" : tsg ? "suppressor" : t.includes("stem") ? "stem" : "other";
+}
+const ROLE_NAME = { oncogene: "Oncogene", suppressor: "Tumour suppressor", dual: "Dual role", stem: "Stem-cell regulator", other: "Other" };
+// Evidence texts start with an internal review label (CANDIDATE:, CHECKED (...):) that readers do not need.
+const cleanEvidence = t => (t || "").replace(/^\s*(CANDIDATE|VALIDATED|CHECKED|PARTIAL)\b[^:]*:\s*/i, "");
+function buildHeader() {
+  const tr = $("head");
+  const all = el("input", { type: "checkbox", id: "pick-all", title: "Add or remove all shown entries", "aria-label": "Select all shown entries" });
+  all.onchange = () => { const { out } = visible(); out.forEach(r => all.checked ? cart.add(r.id) : cart.delete(r.id)); saveCart(); render(); };
+  tr.append(el("th", { scope: "col", className: "pick" }, all));
+  COLS.forEach(([key, label]) => {
+    const th = el("th", { scope: "col" });
+    th.dataset.key = key;
+    th.append(el("button", { type: "button", textContent: label, onclick: () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; render(); } }));
+    tr.append(th);
+  });
+}
+function buildFilters() {
+  const body = $("facet-body"); body.replaceChildren();
+  $("facet-wrap").open = window.innerWidth > 860;   // on phones the filters start collapsed
+  const GROUPS = [["Cancer type", "Cancer"], ["Genetic disorders and syndromes", "Genetic disorder"], ["Non-disease models", "Non-disease model"]];
+  function makeFacet(col, title, open, vals, tall) {
+    const det = el("details", { className: "facet", open }); det.append(el("summary", { textContent: title }));
+    const opts = el("div", { className: "opts" }); if (tall) opts.style.maxHeight = tall;
+    const mine = [];
+    if (vals.length > 12) det.append(el("input", { type: "search", placeholder: "Find\u2026", "aria-label": "Find in " + title, oninput: e => {
+      const t = e.target.value.toLowerCase(); mine.forEach(x => x.label.hidden = !!t && !lab(col, x.v).toLowerCase().includes(t)); } }));
+    vals.forEach(v => {
+      const cb = el("input", { type: "checkbox", onchange: () => { cb.checked ? sel[col].add(v) : sel[col].delete(v); render(); } });
+      const n = el("span", { className: "n" });
+      const label = el("label", {}, cb, el("span", { textContent: lab(col, v) }), n);
+      opts.append(label); const ref = { v, cb, n, label }; mine.push(ref); facetRefs[col].push(ref);
+    });
+    det.append(opts); body.append(det);
+  }
+  FACETS.forEach(([col, title, open]) => {
+    if (col === "disease_category") return;
+    facetRefs[col] = [];
+    if (col === "cancer_type") {
+      GROUPS.forEach(([gt, cat]) => {
+        const vals = [...new Set(rows.filter(r => r.disease_category === cat).map(r => r.cancer_type).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        if (vals.length) makeFacet(col, gt, true, vals, cat === "Cancer" ? "380px" : "none");
+      });
+      return;
+    }
+    const vals = col === "evidence_omics" ? ["bulk", "single_cell", "not_stated"]
+      : [...new Set(rows.map(r => r[col]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    makeFacet(col, title, open, vals);
+  });
+  // suggestions for the search box: genes, cancer types and pathways
+  const dl = $("q-list"); dl.replaceChildren();
+  new Set(rows.flatMap(r => [r.gene_symbol, r.cancer_type, r.pathway_involved]).filter(Boolean)).forEach(v => dl.append(el("option", { value: v })));
+}
+const SEARCH_COLS = ["gene_symbol", "cancer_type", "tissue_type", "molecular_classification", "functional_classification", "cell_fate_outcome", "cell_fate_category", "pathway_involved"];
+const matchesQ = (r, q) => !q || SEARCH_COLS.some(c => (r[c] || "").toLowerCase().includes(q) || pretty(r[c]).toLowerCase().includes(q));
+const matchesSel = (r, skip) => FACETS.every(([c]) => c === skip || !sel[c].size || sel[c].has(r[c]));
+function visible() {
+  const q = $("q").value.trim().toLowerCase();
+  const out = rows.filter(r => matchesSel(r) && matchesQ(r, q));
+  const k = sort.key;
+  out.sort((a, b) => (a[k] || "").localeCompare(b[k] || "", undefined, { sensitivity: "base" }) * sort.dir || a.id - b.id);
+  return { out, filtered: !!q || FACETS.some(([c]) => sel[c].size) };
+}
+function updateTray() {
+  $("tray").hidden = cart.size === 0;
+  $("tray-info").textContent = cart.size + (cart.size === 1 ? " entry" : " entries") + " in your download list";
+}
+const DIS = [["", "All"], ["Cancer", "Cancer"], ["Genetic disorder", "Genetic disorders and syndromes"], ["Non-disease model", "Non-disease models"]];
+function renderSeg() {
+  const seg = $("dis-seg"); if (!seg || !rows.length) return;
+  const cur = sel.disease_category.size === 1 ? [...sel.disease_category][0] : "";
+  if (!seg.children.length) DIS.forEach(([v, label]) => { const b = el("button", { type: "button", onclick: () => { sel.disease_category = new Set(v ? [v] : []); render(); } }); b.dataset.v = v; seg.append(b); });
+  [...seg.children].forEach(b => {
+    const v = b.dataset.v, n = rows.filter(r => !v || r.disease_category === v).length, label = DIS.find(d => d[0] === v)[1];
+    b.replaceChildren(label, el("small", { textContent: "(" + n + ")" }));
+    b.setAttribute("aria-pressed", String(v === cur));
+  });
+}
+function render() {
+  renderSeg();
+  const { out, filtered } = visible();
+  const q = $("q").value.trim().toLowerCase();
+  FACETS.forEach(([col]) => {
+    if (!facetRefs[col]) return;
+    const counts = {}; rows.forEach(r => { if (matchesSel(r, col) && matchesQ(r, q)) counts[r[col]] = (counts[r[col]] || 0) + 1; });
+    facetRefs[col].forEach(x => { x.n.textContent = counts[x.v] || 0; x.label.classList.toggle("zero", !counts[x.v]); x.cb.checked = sel[col].has(x.v); });
+  });
+  document.querySelectorAll("#head th[data-key]").forEach(th => th.setAttribute("aria-sort", th.dataset.key === sort.key ? (sort.dir > 0 ? "ascending" : "descending") : "none"));
+  const body = $("body"); body.replaceChildren();
+  out.forEach(r => {
+    const tr = el("tr", { tabIndex: 0, className: "click" + (cart.has(r.id) ? " picked" : "") });
+    const cb = el("input", { type: "checkbox", checked: cart.has(r.id), "aria-label": "Add " + r.gene_symbol + " in " + r.cancer_type + " to the download list",
+      onclick: e => e.stopPropagation(), onchange: () => { cb.checked ? cart.add(r.id) : cart.delete(r.id); saveCart(); tr.classList.toggle("picked", cb.checked); updateTray(); syncPickAll(); } });
+    tr.append(el("td", { className: "pick" }, cb));
+    COLS.forEach(([k]) => {
+      const td = el("td");
+      if (k === "gene_symbol") td.className = "gene";
+      if (k === "functional_classification") td.append(el("span", { className: "role " + roleOf(r[k]), title: r[k] || "", textContent: ROLE_NAME[roleOf(r[k])] }));
+      else if (k === "evidence_type") td.append(el("span", { className: "etype", textContent: pretty(r[k]) }));
+      else td.textContent = lab(k, r[k]);
+      tr.append(td);
+    });
+    tr.onclick = () => openDetail(r);
+    tr.onkeydown = e => { if (e.key === "Enter" && e.target === tr) openDetail(r); };
+    body.append(tr);
+  });
+  $("count").textContent = "Showing " + out.length + " of " + rows.length + " entries";
+  $("reset").hidden = !filtered;
+  $("status").hidden = out.length > 0;
+  if (!out.length) {
+    let msg = "No entries match your search.";
+    if (sel.disease_category.size) {
+      const saved = sel.disease_category; sel.disease_category = new Set();
+      const n = visible().out.length; sel.disease_category = saved;
+      if (n) msg = "No matches in this category, but " + n + " in other categories. Click \"All\" above to see them.";
+    }
+    $("status").textContent = msg;
+  }
+  syncPickAll(out); updateTray();
+}
+function syncPickAll(list) {
+  const out = list || visible().out, all = $("pick-all");
+  if (!all) return;
+  all.checked = out.length > 0 && out.every(r => cart.has(r.id));
+  all.indeterminate = !all.checked && out.some(r => cart.has(r.id));
+}
+// Turn PMID / PMC / DOI mentions into links, building DOM nodes (no raw HTML, so it is XSS-safe).
+function linkify(text) {
+  const frag = document.createDocumentFragment();
+  text.split(/(PMID:\s?\d+|PMC\d+|doi:\s?10\.\d{4,9}\/[^\s;,)]+)/gi).forEach((part, i) => {
+    if (i % 2 === 0) return frag.append(part);
+    let m, href;
+    if ((m = part.match(/^PMID:\s?(\d+)$/i))) href = "https://pubmed.ncbi.nlm.nih.gov/" + m[1] + "/";
+    else if ((m = part.match(/^PMC\d+$/i))) href = "https://pmc.ncbi.nlm.nih.gov/articles/" + part.toUpperCase() + "/";
+    else if ((m = part.match(/^doi:\s?(.+?)\.?$/i))) href = "https://doi.org/" + m[1];
+    frag.append(href ? el("a", { href, target: "_blank", rel: "noopener noreferrer", textContent: part }) : part);
+  });
+  return frag;
+}
+function renderRna(dd, x) {
+  dd.replaceChildren();
+  if (!x.mapped) { dd.textContent = x.reason; return; }
+  const txt = x.call ? callText[x.call] : "no comparison available";
+  dd.append(el("div", {}, el("strong", { textContent: txt }),
+    document.createTextNode(x.difference_log2 == null ? "" : " (" + f2(x.difference_log2) + " log2, tumour median " + x.tumour_median_log2.toFixed(2) + " vs normal " + x.normal_median_log2.toFixed(2) + ")")));
+  const t = el("table", { className: "mini" });
+  t.append(el("tr", {}, ...["Source", "Group", "Type", "Samples", "Median", "IQR"].map(h => el("th", { textContent: h }))));
+  [["tumour", "tumour"], ["matched_normal", "normal"], ["normal", "normal"]].forEach(([k, lab]) => {
+    (x[k] || []).forEach(g => t.append(el("tr", {}, el("td", { textContent: g.source }), el("td", { textContent: g.group }), el("td", { textContent: lab }),
+      el("td", { textContent: String(g.n) + (g.n < 10 ? " (few)" : "") }), el("td", { textContent: g.median.toFixed(2) }),
+      el("td", { textContent: g.q25.toFixed(1) + "–" + g.q75.toFixed(1) }))));
+  });
+  dd.append(el("div", { className: "scrollx" }, t));
+  dd.append(el("div", { className: "hint flush", style: "margin-top:6px", textContent: "Match quality: " + x.confidence + ". Values are log2(norm count + 1) from UCSC Xena (TCGA TARGET GTEx); medians per group; difference uses sample-weighted group medians. " + x.rule }));
+}
+function openDetail(r) {
+  $("d-title").textContent = r.gene_symbol;
+  $("d-sub").textContent = r.cancer_type + " · " + r.tissue_type;
+  const dl = $("d-body"); dl.replaceChildren();
+  const add = (label, value) => { dl.append(el("dt", { textContent: label })); const dd = el("dd"); dd.append(value); dl.append(dd); return dd; };
+  add("Molecular classification", pretty(r.molecular_classification));
+  add("Functional classification", el("span", { className: "role " + roleOf(r.functional_classification), textContent: r.functional_classification || "" }));
+  add("Regulatory state", pretty(r.regulatory_state));
+  add("Expression level", pretty(r.expression_level));
+  const rna = add("RNA-seq (tumour vs normal)", "Loading…");
+  fetch("/api/genes/" + r.id + "/expression").then(x => x.ok ? x.json() : Promise.reject()).then(x => renderRna(rna, x))
+    .catch(() => { rna.textContent = "RNA-seq data is not available right now."; });
+  const bl = add("Boolean rule (normal tissue)", "Loading\u2026");
+  fetch("/api/genes/" + r.id + "/logic").then(x => x.ok ? x.json() : Promise.reject()).then(x => {
+    bl.replaceChildren(); const u = x.rule;
+    if (!u) { bl.textContent = "No rule for this entry yet."; return; }
+    bl.append(el("div", { textContent: u.cell_fate + " = " + u.rule_all_genes_AND + (u.n_genes > 1 ? "   (all genes together)" : "") }));
+    if (u.n_genes > 1) bl.append(el("div", { textContent: "or any one of: " + u.rule_any_gene_OR }));
+    bl.append(el("div", { textContent: "Normal tissue: " + (u.normal_pattern || "no data") + " \u2014 " + u.verdict + (u.genes_matching_in_normal ? " (" + u.genes_matching_in_normal + " genes)" : "") }));
+    bl.append(el("div", { className: "hint", textContent: "Provisional: built from the curated genes for this cancer type; on/off in normal tissue uses a gene-relative cut-off." }));
+  }).catch(() => { bl.textContent = "Rule not available right now."; });
+  add("Disease category", pretty(r.disease_category));
+  add("Cell fate outcome", pretty(r.cell_fate_outcome));
+  add("Cell fate category", pretty(r.cell_fate_category));
+  add("Pathway involved", pretty(r.pathway_involved));
+  add("Evidence type", pretty(r.evidence_type) + (r.evidence_omics && r.evidence_omics !== "not_stated" ? " \u00b7 " + pretty(r.evidence_omics) + " RNA-seq" : ""));
+  const ev = add("Evidence (papers)", linkify(cleanEvidence(r.evidence_source))); ev.className = "papers";
+  const more = el("span", { className: "row" },
+    (() => { const b = el("button", { className: "btn ghost", type: "button" });
+      const upd = () => b.textContent = cart.has(r.id) ? "Remove from download list" : "Add to download list";
+      b.onclick = () => { cart.has(r.id) ? cart.delete(r.id) : cart.add(r.id); saveCart(); upd(); render(); }; upd(); return b; })(),
+    el("button", { className: "btn ghost", type: "button", textContent: "Download this entry", onclick: () => { $("dlg").close(); goDownload({ mode: "ids", ids: [r.id], label: r.gene_symbol + " in " + r.cancer_type }); } }),
+    el("a", { href: "#/pancancer?gene=" + encodeURIComponent(r.gene_symbol), textContent: "See " + r.gene_symbol + " across all cancer types", onclick: () => $("dlg").close() }));
+  add("More", more);
+  $("dlg").showModal();
+}
+$("d-close").onclick = () => $("dlg").close();
+$("dlg").addEventListener("click", e => { if (e.target === $("dlg")) $("dlg").close(); });
+$("q").addEventListener("input", render);
+$("reset").onclick = e => { e.preventDefault(); e.stopPropagation(); $("q").value = ""; FACETS.forEach(([c]) => sel[c].clear()); render(); };
+$("add-all").onclick = () => { visible().out.forEach(r => cart.add(r.id)); saveCart(); render(); };
+$("tray-clear").onclick = () => { cart.clear(); saveCart(); render(); };
+$("tray-dl").onclick = () => goDownload({ mode: "ids", ids: [...cart], label: cart.size + (cart.size === 1 ? " entry" : " entries") + " in your download list" });
+$("dl-open").onclick = () => goDownload({ mode: "all", ids: [], label: "" });
+
+/* ---------------- shared: gene bars ---------------- */
+function barRows(items, { maxAbs, focus } = {}) {
+  // items: [{label, code, value, call, note, nodata, extra}]
+  const max = maxAbs || Math.max(1, ...items.map(i => Math.abs(i.value || 0)));
+  const wrap = el("div", { className: "bars" });
+  items.forEach(i => {
+    const row = el("div", { className: "brow" + (i.nodata ? " nodata" : "") + (focus && focus === i.code ? " focus" : "") });
+    row.dataset.code = i.code || "";
+    const name = el("div", { className: "name", title: i.title || i.label });
+    if (i.code) name.append(el("b", { textContent: i.code }), " ");
+    name.append(i.label);
+    const track = el("div", { className: "track" });
+    if (!i.nodata && i.value != null) {
+      const w = Math.min(50, Math.abs(i.value) / max * 50);
+      const f = el("div", { className: "fill " + (i.call === "high" ? "up" : i.call === "low" ? "down" : i.value >= 0 ? "up" : "down") });
+      if (i.call === "similar") f.className = "fill same";
+      f.style.width = w + "%"; f.style[i.value >= 0 ? "left" : "right"] = "50%";
+      track.append(f);
+    }
+    row.append(name, track, el("div", { className: "val", textContent: i.nodata ? "no normal" : f2(i.value) }));
+    wrap.append(row);
+  });
+  return wrap;
+}
+
+/* ---------------- pan-cancer view ---------------- */
+let pan = null, panGene = "";
+async function loadPan(gene, focus) {
+  const out = $("pc-out"); out.className = "state"; out.textContent = "Loading…";
+  try {
+    pan = await fetchJSON("/api/expression/gene/" + encodeURIComponent(gene), out);
+    panGene = pan.gene_symbol; $("pc-gene").value = panGene;
+    history.replaceState(null, "", "#/pancancer?gene=" + encodeURIComponent(panGene) + (focus ? "&cancer=" + focus : ""));
+    renderPan(focus);
+  } catch (e) {
+    out.className = "state error"; out.textContent = /404/.test(e.message) ? "No expression data for “" + gene + "”. Choose one of the genes in the list." : "Could not load the data. Please try again in a moment.";
+  }
+}
+function renderPan(focus) {
+  if (!pan) return;
+  const out = $("pc-out"); out.className = ""; out.replaceChildren();
+  const q = $("pc-filter").value.trim().toLowerCase(), mode = $("pc-sort").value;
+  let list = pan.cancers.filter(c => !q || (c.code + " " + c.tcga_group).toLowerCase().includes(q));
+  const key = { diff: c => c.difference_log2 == null ? 1e9 : -c.difference_log2, name: c => c.tcga_group, tumour: c => -(c.tumour_median_log2 ?? -99) }[mode];
+  list = [...list].sort((a, b) => { const x = key(a), y = key(b); return typeof x === "string" ? x.localeCompare(y) : x - y; });
+  const nHigh = pan.cancers.filter(c => c.call === "high").length, nLow = pan.cancers.filter(c => c.call === "low").length;
+  out.append(el("h3", { style: "margin-top:4px", textContent: pan.gene_symbol + " across " + pan.cancers.length + " TCGA cancer types" }),
+    el("p", { className: "muted", textContent: "Higher than matching normal in " + nHigh + " cancer types, lower in " + nLow + ", similar in " + pan.cancers.filter(c => c.call === "similar").length + ", and no matching normal tissue in " + pan.cancers.filter(c => c.call == null).length + "." }));
+  out.append(el("div", { className: "legend" },
+    ...[["up", "higher in tumour (≥ 2-fold)"], ["same", "similar"], ["down", "lower in tumour (≥ 2-fold)"]].map(([k, t]) => el("span", {}, el("span", { className: "dot", style: "background:var(--" + k + ")" }), t)),
+    el("span", { textContent: "Bars show tumour minus normal in log2 units." })));
+  const maxAbs = Math.max(1, ...pan.cancers.map(c => Math.abs(c.difference_log2 || 0)));
+  const items = list.map(c => ({ code: c.code, label: c.tcga_group + (c.in_cell_fate_database ? "" : " · not in cell-fate DB"), title: c.tcga_group + " (GTEx normal: " + (c.gtex_tissues.join(", ") || "none") + ")",
+    value: c.difference_log2, call: c.call, nodata: c.difference_log2 == null }));
+  if (!items.length) out.append(el("div", { className: "state", textContent: "No cancer type matches “" + q + "”." }));
+  else {
+    out.append(el("div", { className: "axis" }, el("div"), el("div", {}, el("span", { textContent: "← lower in tumour" }), el("span", { textContent: "higher in tumour →" })), el("div")));
+    out.append(barRows(items, { maxAbs, focus: focus || hashParams().get("cancer") }));
+  }
+  const det = el("details", { style: "margin-top:16px" }, el("summary", { textContent: "Show the numbers (table)" }));
+  const t = el("table", { className: "doc" });
+  t.append(el("thead", {}, el("tr", {}, ...["Code", "TCGA cancer type", "Tumour n", "Tumour median", "TCGA normal n", "GTEx normal tissue", "GTEx n", "Normal median", "Difference", "Call", "Match"].map(h => el("th", { textContent: h })))));
+  const tb = el("tbody");
+  list.forEach(c => tb.append(el("tr", {}, el("td", { textContent: c.code }), el("td", { textContent: c.tcga_group }), el("td", { textContent: c.tumour ? c.tumour.n : "" }),
+    el("td", { textContent: c.tumour ? c.tumour.median.toFixed(2) : "" }), el("td", { textContent: c.tcga_matched_normal ? c.tcga_matched_normal.n : "0" }),
+    el("td", { textContent: c.gtex_tissues.join("; ") || "none" }), el("td", { textContent: c.gtex_normal.map(g => g.n).join("; ") }),
+    el("td", { textContent: c.normal_median_log2 == null ? "" : c.normal_median_log2.toFixed(2) }), el("td", { textContent: f2(c.difference_log2) }),
+    el("td", {}, c.call ? el("span", { className: "badge " + (c.call === "high" ? "up" : c.call === "low" ? "down" : "same"), textContent: callText[c.call] }) : el("span", { className: "badge none", textContent: "no normal" })),
+    el("td", { textContent: c.match_quality + (c.match_note ? " – " + c.match_note : "") }))));
+  t.append(tb); det.append(el("div", { className: "scrollx" }, t));
+  det.append(el("p", { style: "margin-top:10px" }, el("button", { className: "btn ghost", textContent: "Download this table (CSV)", onclick: () => {
+    const head = ["code", "tcga_cancer_type", "tumour_n", "tumour_median_log2", "tcga_normal_n", "gtex_tissue", "gtex_n", "normal_median_log2", "difference_log2", "call", "match_quality"];
+    const lines = [head.join(",")].concat(pan.cancers.map(c => [c.code, c.tcga_group, c.tumour ? c.tumour.n : "", c.tumour_median_log2 ?? "", c.tcga_matched_normal ? c.tcga_matched_normal.n : 0,
+      c.gtex_tissues.join("; "), c.gtex_normal.map(g => g.n).join("; "), c.normal_median_log2 ?? "", c.difference_log2 ?? "", c.call || "", c.match_quality].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")));
+    download(pan.gene_symbol + "_pan_cancer_expression.csv", lines.join("\n"));
+  } })));
+  out.append(det);
+  out.append(el("p", { className: "hint flush", style: "margin-top:12px", textContent: pan.unit + ". " + pan.rule }));
+}
+
+/* ---------------- heatmap view ---------------- */
+let matrix = null;
+async function loadMatrix() {
+  if (matrix) return matrix;
+  matrix = await fetchJSON("/api/expression/matrix?metric=difference", $("hm-table"));
+  return matrix;
+}
+function cellColor(v) {
+  const a = Math.min(Math.abs(v) / 3, 1) * 0.9;
+  return v >= 0 ? "rgba(194,87,12," + a.toFixed(2) + ")" : "rgba(31,111,178," + a.toFixed(2) + ")";
+}
+async function renderHeat() {
+  const t = $("hm-table"); t.replaceChildren(el("caption", { textContent: "Loading…" }));
+  try { await loadMatrix(); } catch (e) { t.replaceChildren(el("caption", { className: "error", textContent: "Could not load the data. Please try again in a moment." })); return; }
+  const m = matrix, mean = g => { const v = Object.values(m.values[g]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : -99; };
+  const genes = [...m.genes].sort($("hm-sort").value === "name" ? (a, b) => a.localeCompare(b) : (a, b) => mean(b) - mean(a));
+  t.replaceChildren();
+  t.append(el("thead", {}, el("tr", {}, el("th", { scope: "col" }), ...m.cancers.map(c => el("th", { scope: "col", textContent: c.code, title: c.name })))));
+  const tb = el("tbody");
+  genes.forEach(g => {
+    const tr = el("tr", {}, el("th", { scope: "row", textContent: g }));
+    m.cancers.forEach(c => {
+      const v = m.values[g][c.code];
+      const td = el("td", { title: g + " in " + c.name + (v == null ? ": no matching normal tissue" : ": " + f2(v) + " log2") });
+      if (v == null) td.className = "na"; else { td.style.background = cellColor(v); td.onclick = () => { location.hash = "#/pancancer?gene=" + g + "&cancer=" + c.code; }; }
+      tr.append(td);
+    });
+    tb.append(tr);
+  });
+  t.append(tb);
+}
+async function renderTop() {
+  const out = $("hm-top-out"); out.replaceChildren("Loading…");
+  try { await loadMatrix(); } catch (e) { out.textContent = "Could not load the data."; return; }
+  const sel = $("hm-cancer");
+  if (!sel.options.length) matrix.cancers.forEach(c => sel.append(el("option", { value: c.code, textContent: c.code + " – " + c.name })));
+  const code = sel.value, c = matrix.cancers.find(x => x.code === code);
+  const list = matrix.genes.map(g => ({ gene: g, v: matrix.values[g][code] })).filter(x => x.v != null).sort((a, b) => b.v - a.v);
+  out.replaceChildren();
+  if (!list.length) { out.append(el("p", { className: "muted", textContent: "There is no matching normal tissue for " + c.name + ", so tumour minus normal cannot be calculated." })); return; }
+  const mk = (arr, title) => {
+    const box = el("div", {}, el("h3", { textContent: title }));
+    box.append(barRows(arr.map(x => ({ label: x.gene, value: x.v, call: x.v >= 1 ? "high" : x.v <= -1 ? "low" : "similar" })), { maxAbs: Math.max(1, ...list.map(x => Math.abs(x.v))) }));
+    return box;
+  };
+  out.append(el("p", { className: "muted", textContent: c.name + " (" + c.code + "), match quality " + c.match_quality + ". " + list.length + " genes compared. Log2 units, tumour minus normal." }),
+    el("div", { className: "cols2" }, mk(list.slice(0, 10), "Most increased in tumour"), mk(list.slice(-10).reverse(), "Most decreased in tumour")));
+}
+$("hm-t1").onclick = () => { $("hm-t1").setAttribute("aria-pressed", "true"); $("hm-t2").setAttribute("aria-pressed", "false"); $("hm-heat").hidden = false; $("hm-top").hidden = true; };
+$("hm-t2").onclick = () => { $("hm-t2").setAttribute("aria-pressed", "true"); $("hm-t1").setAttribute("aria-pressed", "false"); $("hm-heat").hidden = true; $("hm-top").hidden = false; renderTop(); };
+$("hm-sort").onchange = renderHeat; $("hm-cancer").onchange = renderTop;
+
+/* ---------------- download builder ---------------- */
+const DZ = { scope: { mode: "all", ids: [], label: "" }, cancers: [], fates: [], selC: new Set(), selF: new Set(), ready: false, seq: 0, timer: null };
+function goDownload(scope) { DZ.scope = scope; DZ.useScope = true; if (location.hash === "#/download") route(); else location.hash = "#/download"; }
+function scopeUI() {
+  const box = $("dz-scope"); box.replaceChildren();
+  if (DZ.scope.mode === "ids") {
+    box.append(el("label", { className: "opt" }, el("input", { type: "radio", name: "dz-scope", value: "ids", checked: DZ.useScope !== false, onchange: () => { DZ.useScope = true; dzChanged(); } }), "Only: " + DZ.scope.label),
+      el("p", { className: "hint", textContent: "Lists contain exactly your entries. The matrix also shows every other gene reported in the same cancer type and cell fate rows." }),
+      el("label", { className: "opt" }, el("input", { type: "radio", name: "dz-scope", value: "all", checked: DZ.useScope === false, onchange: () => { DZ.useScope = false; dzChanged(); } }), "All cancer types and all genes"));
+    if (DZ.useScope !== false) $("dz-drop").checked = true;
+  } else box.append(el("p", { className: "muted", style: "margin:0 0 8px", textContent: "All cancer types and all genes. To download only some entries, tick them on the Database page to build a download list." }));
+}
+function renderPickers() {
+  const q = $("dz-csearch").value.trim().toLowerCase(), list = $("dz-clist"); list.replaceChildren();
+  DZ.cancers.filter(c => !q || c.toLowerCase().includes(q)).forEach(c => list.append(el("label", {}, el("input", { type: "checkbox", checked: DZ.selC.has(c), onchange: e => { e.target.checked ? DZ.selC.add(c) : DZ.selC.delete(c); dzChanged(); } }), c)));
+  $("dz-ccount").textContent = "(" + DZ.selC.size + " of " + DZ.cancers.length + " selected)";
+}
+function dzParams() {
+  const p = new URLSearchParams();
+  if (DZ.scope.mode === "ids" && DZ.useScope !== false) p.set("ids", DZ.scope.ids.join(","));
+  if (DZ.selC.size < DZ.cancers.length) p.set("cancers", [...DZ.selC].join("|"));
+  if (DZ.selF.size < DZ.fates.length) p.set("fates", [...DZ.selF].join("|"));
+  const genes = $("dz-genes").value.split(/[\s,;]+/).filter(Boolean); if (genes.length) p.set("genes", genes.join(","));
+  p.set("layout", document.querySelector('input[name="dz-layout"]:checked').value);
+  p.set("values", document.querySelector('input[name="dz-values"]:checked').value);
+  const parts = [$("dz-lab-cancer").checked && "cancer", $("dz-lab-fate").checked && "fate"].filter(Boolean);
+  p.set("label_parts", parts.join(",")); p.set("label_sep", $("dz-sep").value);
+  p.set("extras", [...document.querySelectorAll(".dz-extra:checked")].map(x => x.value).join(","));
+  p.set("merge", $("dz-merge").checked); p.set("drop_empty", $("dz-drop").checked);
+  return p;
+}
+function dzProblem() {
+  if (dzLayout() === "matrix" && !$("dz-lab-cancer").checked && !$("dz-lab-fate").checked) return "Choose at least one item for the row label (cancer type or cell fate).";
+  if (!DZ.selC.size) return "Choose at least one cancer type.";
+  if (!DZ.selF.size) return "Choose at least one cell fate category.";
+  return "";
+}
+const dzLayout = () => document.querySelector('input[name="dz-layout"]:checked').value;
+function applyLayout() {
+  const l = dzLayout();
+  $("fs-label").classList.toggle("hidden", l !== "matrix"); $("dz-matrixopts").classList.toggle("hidden", l !== "matrix");
+  $("fs-values").classList.toggle("hidden", l === "unified");
+}
+function dzChanged() {
+  applyLayout(); renderPickers();
+  const bad = dzProblem(); $("dz-go").disabled = !!bad;
+  const p = dzParams(); $("dz-url").value = location.origin + "/api/download?" + p.toString() + "&fmt=" + $("dz-fmt").value;
+  clearTimeout(DZ.timer);
+  if (bad) { $("pv-msg").textContent = bad; $("pv").replaceChildren(); $("pv-warn").hidden = true; return; }
+  DZ.timer = setTimeout(async () => {
+    const my = ++DZ.seq; $("pv-msg").textContent = "Updating preview…";
+    try {
+      const r = await fetch("/api/download/preview?" + p.toString());
+      if (my !== DZ.seq) return;
+      if (!r.ok) { $("pv").replaceChildren(); $("pv-msg").textContent = r.status === 404 ? "No entries match these choices." : "Preview not available (" + r.status + ")."; return; }
+      const x = await r.json(), t = $("pv"); t.replaceChildren();
+      const w = $("pv-warn"); w.hidden = !(x.warnings && x.warnings.length); w.textContent = (x.warnings || []).join(" ");
+      const isMatrix = x.total_gene_columns != null;
+      t.append(el("thead", {}, el("tr", {}, ...x.header.map((h, i) => el("th", { textContent: i === 0 && isMatrix ? "(label)" : h })))));
+      const tb = el("tbody"); x.rows.forEach(r2 => tb.append(el("tr", {}, ...r2.map(v => el("td", { textContent: v }))))); t.append(tb);
+      $("pv-msg").textContent = isMatrix
+        ? x.total_rows + " rows \u00d7 " + x.total_gene_columns + " gene columns" + (x.total_gene_columns > x.shown_gene_columns ? " (preview shows the first " + x.shown_gene_columns + " genes and " + x.rows.length + " rows)" : "") + "."
+        : x.total_rows + " rows" + (x.total_rows > x.rows.length ? " (preview shows the first " + x.rows.length + ")" : "") + ".";
+    } catch (e) { if (my === DZ.seq) $("pv-msg").textContent = "Preview not available right now."; }
+  }, 250);
+}
+async function initDownload(first) {
+  if (first) {
+    try {
+      const f = await fetchJSON("/api/filters", $("pv-msg"));
+      DZ.cancers = f.cancer_type; DZ.fates = f.cell_fate_category; DZ.selC = new Set(DZ.cancers); DZ.selF = new Set(DZ.fates);
+      const box = $("dz-fates");
+      DZ.fates.forEach(x => box.append(el("label", { className: "chip" }, el("input", { type: "checkbox", checked: true, onchange: e => { e.target.checked ? DZ.selF.add(x) : DZ.selF.delete(x); dzChanged(); } }), pretty(x))));
+      $("dz-call").onclick = () => { DZ.selC = new Set(DZ.cancers); dzChanged(); };
+      $("dz-cnone").onclick = () => { DZ.selC = new Set(); dzChanged(); };
+      $("dz-csearch").oninput = renderPickers;
+      document.querySelectorAll("#view-download input:not(#dz-csearch), #view-download select, #view-download textarea").forEach(x => { if (!x.closest("#dz-clist") && !x.closest("#dz-fates") && !x.closest("#dz-scope")) x.addEventListener(x.tagName === "TEXTAREA" ? "input" : "change", dzChanged); });
+      $("dz-go").onclick = () => { const bad = dzProblem(); if (!bad) window.location.href = "/api/download?" + dzParams().toString() + "&fmt=" + $("dz-fmt").value; };
+      $("dz-copy").onclick = async () => { try { await navigator.clipboard.writeText($("dz-url").value); $("dz-copy").textContent = "Copied"; } catch (e) { $("dz-url").select(); } setTimeout(() => $("dz-copy").textContent = "Copy API link", 1500); };
+    } catch (e) { $("pv-msg").textContent = "Could not load the options. Please refresh in a minute."; return; }
+  }
+  scopeUI(); dzChanged();
+}
+
+/* ---------------- api view ---------------- */
+function initApi(first) {
+  if (!first) return;
+  const o = location.origin;
+  $("api-base").textContent = o + "/api"; $("api-docs").href = "/docs"; $("api-spec").href = "/openapi.json";
+  $("ex-curl").textContent = 'curl "' + o + '/api/genes/symbol/TP53"\ncurl "' + o + '/api/expression/gene/TP53"\ncurl -o matrix.csv "' + o + '/api/download?values=boolean&label_parts=fate&extras=cancer_type"';
+  $("ex-py").textContent = 'import requests\nbase = "' + o + '/api"\n\n# all entries for one gene\nprint(requests.get(base + "/genes/symbol/TP53").json())\n\n# one gene across all 33 TCGA cancer types (includes liver, LIHC)\nr = requests.get(base + "/expression/gene/TP53").json()\nfor c in r["cancers"][:5]:\n    print(c["code"], c["difference_log2"], c["call"])\n\n# a custom matrix, without the cancer name in the label\nopen("matrix.csv", "wb").write(requests.get(base + "/download", params={"label_parts": "fate", "extras": "cancer_type"}).content)';
+  $("ex-r").textContent = 'library(jsonlite)\nbase <- "' + o + '/api"\nx <- fromJSON(paste0(base, "/expression/gene/TP53"))\nhead(x$cancers[, c("code", "difference_log2", "call")])\nm <- read.csv(paste0(base, "/download?values=boolean"), check.names = FALSE)';
+  document.querySelectorAll("[data-try]").forEach(b => b.onclick = async () => {
+    const pre = $("api-try"); pre.hidden = false; pre.textContent = "Loading…";
+    try { const r = await fetch(b.dataset.try); const txt = await r.text(); pre.textContent = txt.length > 3500 ? txt.slice(0, 3500) + "\n… (shortened)" : txt; }
+    catch (e) { pre.textContent = "Could not reach the API."; }
+    try { pre.textContent = JSON.stringify(JSON.parse(pre.textContent.replace(/\n… \(shortened\)$/, "")), null, 2).slice(0, 3500); } catch (e) { /* shortened or not JSON: keep as is */ }
+  });
+}
+
+/* ---------------- about view ---------------- */
+async function initAbout(first) {
+  if (!first) return;
+  try {
+    const [g, c, ex] = await Promise.all([fetchJSON("/api/health"), fetchJSON("/api/cancer-types"), fetchJSON("/api/expression/genes")]);
+    const box = $("about-stats");
+    [[g.genes, "entries"], [ex.length, "genes with RNA-seq data"], [c.length, "cancer types"], [33, "TCGA cancer types"]].forEach(([n, l]) => box.append(el("span", { className: "stat" }, el("b", { textContent: String(n) }), l)));
+  } catch (e) { /* the page still works without the numbers */ }
+}
+
+/* ---------------- fate wiring ---------------- */
+const W = { cancers: null, loaded: {} };
+const geneChip = g => el("a", { className: "role " + g.role, href: "#/pancancer?gene=" + encodeURIComponent(g.gene), style: "text-decoration:none",
+  title: ROLE_NAME[g.role] + (g.regulatory_state ? ", " + pretty(g.regulatory_state) : "") + (g.outcome ? ", outcome: " + pretty(g.outcome) : ""),
+  textContent: g.gene + (g.expression_level === "high" ? " \u2191" : (g.expression_level === "low" || g.expression_level === "absent_or_low") ? " \u2193" : "") });
+async function wiringCombos() {
+  const c = $("w-c1").value, out = $("w-out1"); out.textContent = "Loading\u2026";
+  $("w-csv1").href = "/api/fate-combinations?fmt=csv&cancer_type=" + encodeURIComponent(c);
+  try {
+    const j = await fetchJSON("/api/fate-combinations?cancer_type=" + encodeURIComponent(c), out);
+    out.replaceChildren();
+    j.cancers[0].fates.forEach(f => {
+      const card = el("div", { className: "fatecard" }, el("h4", { textContent: pretty(f.cell_fate) + " " }, el("span", { className: "sm", textContent: "(" + f.genes.length + (f.genes.length === 1 ? " gene)" : " genes)") })));
+      f.genes.forEach(g => card.append(el("span", { className: "gchip" }, geneChip(g))));
+      out.append(card);
+    });
+  } catch (e) { out.textContent = "Could not load the data."; }
+}
+async function wiringCross() {
+  const c = $("w-c2").value, out = $("w-out2"); out.textContent = "Loading\u2026";
+  try {
+    const j = await fetchJSON("/api/crosstalk" + (c ? "?cancer_type=" + encodeURIComponent(c) : ""), out);
+    out.replaceChildren();
+    if (!j.genes.length) { out.append(el("p", { className: "muted", textContent: "No gene in this selection is linked to more than one cell fate." })); return; }
+    out.append(el("p", { className: "muted", textContent: j.genes.length + " genes are linked to more than one cell fate" + (c ? " in " + c : " across the database") + "." }));
+    out.append(el("h3", { style: "margin-top:4px", textContent: "Shared between pairs of fates" }));
+    j.pairs.forEach(p => {
+      const card = el("div", { className: "fatecard" }, el("h4", { textContent: pretty(p.fate_a) + " \u2194 " + pretty(p.fate_b) + " " }, el("span", { className: "sm", textContent: "(" + p.n + " shared)" })));
+      p.genes.forEach(g => { const d = j.genes.find(x => x.gene === g); card.append(el("span", { className: "gchip" }, geneChip({ gene: g, role: d.role }))); });
+      out.append(card);
+    });
+    out.append(el("h3", { textContent: "Genes and their fates" }));
+    const t = el("table", { className: "doc" });
+    t.append(el("thead", {}, el("tr", {}, ...["Gene", "Role", "Cell fates", "Cancer types"].map(h => el("th", { textContent: h })))));
+    const tb = el("tbody");
+    j.genes.forEach(g => tb.append(el("tr", {}, el("td", {}, el("b", { textContent: g.gene })), el("td", {}, el("span", { className: "role " + g.role, textContent: ROLE_NAME[g.role] })),
+      el("td", { textContent: g.fates.map(pretty).join(", ") }), el("td", { textContent: g.cancers.join("; ") }))));
+    t.append(tb); out.append(el("div", { className: "scrollx" }, t));
+  } catch (e) { out.textContent = "Could not load the data."; }
+}
+async function wiringSim() {
+  const c = $("w-c3").value, out = $("w-out3"); out.textContent = "Loading\u2026";
+  try {
+    const j = await fetchJSON("/api/similarity", out);
+    out.replaceChildren();
+    const list = j.pairs.filter(p => !c || p.a === c || p.b === c);
+    if (!list.length) { out.append(el("p", { className: "muted", textContent: "No other cancer type shares a gene with this one." })); return; }
+    const t = el("table", { className: "doc" });
+    t.append(el("thead", {}, el("tr", {}, ...["Cancer type A", "Cancer type B", "Similarity", "Shared genes", "Same gene and fate"].map(h => el("th", { textContent: h })))));
+    const tb = el("tbody");
+    list.slice(0, 40).forEach(p => tb.append(el("tr", {}, el("td", { textContent: p.a }), el("td", { textContent: p.b }), el("td", { textContent: Math.round(p.jaccard * 100) + "%" }),
+      el("td", { textContent: p.shared_genes.join(", ") }), el("td", { textContent: p.same_gene_and_fate.map(x => x.replace(" | ", " in ")).join("; ") || "\u2013" }))));
+    t.append(tb); out.append(el("p", { className: "muted", textContent: j.cancers.length + " cancer types with at least 2 entries were compared." }), el("div", { className: "scrollx" }, t));
+  } catch (e) { out.textContent = "Could not load the data."; }
+}
+function svgEl(tag, attrs, text) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, v));
+  if (text) n.textContent = text;
+  return n;
+}
+const NET_COL = { oncogene: "#b42318", suppressor: "#1d4f91", dual: "#6b3fa0", stem: "#b7791f", other: "#6b7785" };
+async function wiringNet() {
+  const out = $("w-out5"); out.textContent = "Loading\u2026";
+  for (let i = 0; i < 20 && !rows.length; i++) await new Promise(r => setTimeout(r, 500));
+  if (!rows.length) { out.textContent = "The data is not loaded yet. Please refresh."; return; }
+  const cs = $("w-c5"), fs = $("w-f5");
+  if (!cs.children.length) {
+    cs.append(el("option", { value: "", textContent: "All cancer types" }));
+    const cnt = {}; rows.forEach(r => { (cnt[r.cancer_type] = cnt[r.cancer_type] || new Set()).add(r.gene_symbol); });
+    Object.keys(cnt).filter(c => cnt[c].size >= 2).sort((a, b) => cnt[b].size - cnt[a].size || a.localeCompare(b)).forEach(c => cs.append(el("option", { value: c, textContent: c + " (" + cnt[c].size + " genes)" })));
+    fs.append(el("option", { value: "", textContent: "All cell fates" }));
+    [...new Set(rows.map(r => r.cell_fate_category).filter(Boolean))].sort().forEach(f => fs.append(el("option", { value: f, textContent: pretty(f) })));
+    const crc = [...cs.options].find(o => /colorectal/i.test(o.value)); if (crc) cs.value = crc.value;
+    cs.onchange = fs.onchange = wiringNet;
+  }
+  const sub = rows.filter(r => (!cs.value || r.cancer_type === cs.value) && (!fs.value || r.cell_fate_category === fs.value));
+  if (!sub.length) { out.textContent = "No entries for this choice."; return; }
+  const role = {}, order = [];
+  sub.forEach(r => { if (!(r.gene_symbol in role)) { role[r.gene_symbol] = roleOf(r.functional_classification); order.push(r.gene_symbol); } });
+  const groups = {}; sub.forEach(r => { const k = r.cancer_type + " \u00b7 " + pretty(r.cell_fate_category); (groups[k] = groups[k] || new Set()).add(r.gene_symbol); });
+  const edges = {};
+  Object.entries(groups).forEach(([k, set]) => { const g = [...set].sort(); for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) { const key = g[i] + "|" + g[j]; (edges[key] = edges[key] || []).push(k); } });
+  const n = order.length, W = 900, H = n > 30 ? 760 : 560, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - (n > 30 ? 70 : 90);
+  const pos = {}; order.forEach((g, i) => { const a = (i / n) * 2 * Math.PI - Math.PI / 2; pos[g] = { x: cx + R * Math.cos(a), y: cy + R * Math.sin(a), a }; });
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Gene network" });
+  Object.entries(edges).forEach(([key, ks]) => {
+    const [a, b] = key.split("|"), ln = svgEl("line", { x1: pos[a].x, y1: pos[a].y, x2: pos[b].x, y2: pos[b].y, stroke: "currentColor", "stroke-opacity": n > 30 ? .28 : .45, "stroke-width": 1.4 });
+    ln.append(svgEl("title", {}, a + " \u2013 " + b + ": " + ks.join("; "))); svg.append(ln);
+  });
+  const linked = new Set(); Object.keys(edges).forEach(k => k.split("|").forEach(g => linked.add(g)));
+  order.forEach(g => {
+    const p = pos[g], c = svgEl("circle", { cx: p.x, cy: p.y, r: 7, fill: NET_COL[role[g]], stroke: linked.has(g) ? "none" : "currentColor", "stroke-dasharray": linked.has(g) ? "" : "2 2" });
+    c.append(svgEl("title", {}, g + " \u00b7 " + ROLE_NAME[role[g]] + (linked.has(g) ? "" : " \u00b7 no other gene shares a cancer type and fate here"))); svg.append(c);
+    const right = Math.cos(p.a) >= 0, t = svgEl("text", { x: p.x + (right ? 12 : -12), y: p.y + 4, "text-anchor": right ? "start" : "end" }, g); svg.append(t);
+  });
+  out.replaceChildren(svg, el("p", { className: "hint", textContent: n + " genes, " + Object.keys(edges).length + " links. Dashed dots have no other gene in the same cancer type and cell fate." }));
+}
+async function wiringTree() {
+  const out = $("w-out4"); out.textContent = "Loading\u2026";
+  try {
+    const j = await fetchJSON("/api/similarity?min_entries=2", out);
+    const names = j.cancers.map(c => c.cancer_type);
+    if (names.length < 3) { out.textContent = "Not enough cancer types with 2 or more entries yet."; return; }
+    const sim = {}; j.pairs.forEach(p => { sim[p.a + "|" + p.b] = p.jaccard; sim[p.b + "|" + p.a] = p.jaccard; });
+    const d = (a, b) => 1 - (sim[a + "|" + b] || 0);
+    let cl = names.map(n => ({ leaves: [n], h: 0 }));
+    const dist = (A, B) => { let t = 0; A.leaves.forEach(a => B.leaves.forEach(b => t += d(a, b))); return t / (A.leaves.length * B.leaves.length); };
+    while (cl.length > 1) {   // average linkage (UPGMA)
+      let best = null;
+      for (let i = 0; i < cl.length; i++) for (let k = i + 1; k < cl.length; k++) { const v = dist(cl[i], cl[k]); if (!best || v < best.v) best = { i, k, v }; }
+      const A = cl[best.i], B = cl[best.k];
+      cl = cl.filter((_, x) => x !== best.i && x !== best.k).concat([{ leaves: [...A.leaves, ...B.leaves], kids: [A, B], h: best.v }]);
+    }
+    const root = cl[0], order = root.leaves, ROW = 26, X0 = 12, W = 330, TOP = 10, H = Math.max(root.h, 0.0001);
+    const X = h => X0 + (H - h) / H * W, Y = n => TOP + order.indexOf(n) * ROW + ROW / 2;
+    const svg = svgEl("svg", { class: "tree", viewBox: "0 0 940 " + (TOP + order.length * ROW + 60), role: "img", "aria-label": "Dendrogram of cancer types by shared genes" });
+    const line = (x1, y1, x2, y2) => svg.append(svgEl("line", { x1, y1, x2, y2, stroke: "currentColor", "stroke-width": 1.6 }));
+    (function draw(n) {
+      if (!n.kids) return { x: X(0), y: Y(n.leaves[0]) };
+      const [a, b] = n.kids.map(draw), x = X(n.h);
+      line(x, a.y, x, b.y); line(x, a.y, a.x, a.y); line(x, b.y, b.x, b.y);
+      const hit = svgEl("line", { x1: x, y1: a.y, x2: x, y2: b.y, stroke: "transparent", "stroke-width": 12 });
+      hit.append(svgEl("title", {}, "Joined at " + Math.round((1 - n.h) * 100) + "% similarity"));
+      svg.append(hit);
+      return { x, y: (a.y + b.y) / 2 };
+    })(root);
+    order.forEach(n => svg.append(svgEl("text", { x: X0 + W + 10, y: Y(n) + 4 }, n)));
+    const ay = TOP + order.length * ROW + 8; line(X0, ay, X0 + W, ay);
+    [0, .25, .5, .75, 1].filter(t => 1 - t <= H + 1e-9).forEach(t => { const x = X(1 - t); line(x, ay, x, ay + 5); svg.append(svgEl("text", { x, y: ay + 20, "text-anchor": "middle" }, Math.round(t * 100) + "%")); });
+    svg.append(svgEl("text", { x: X0 + W / 2, y: ay + 38, "text-anchor": "middle" }, "similarity (shared genes)"));
+    out.replaceChildren(svg);
+  } catch (e) { out.textContent = "Could not load the data."; }
+}
+async function initWiring(first) {
+  if (first) {
+    try {
+      const f = await fetchJSON("/api/filters"); W.cancers = f.cancer_type;
+      const fill = (id, all) => { const sel = $(id); sel.replaceChildren(); if (all) sel.append(el("option", { value: "", textContent: all })); W.cancers.forEach(c => sel.append(el("option", { value: c, textContent: c }))); };
+      fill("w-c1"); fill("w-c2", "All cancer types"); fill("w-c3", "All pairs (most similar first)");
+      const hcc = W.cancers.find(c => /hepatocellular/i.test(c)); if (hcc) $("w-c1").value = hcc;
+      $("w-c1").onchange = wiringCombos; $("w-c2").onchange = wiringCross; $("w-c3").onchange = wiringSim;
+      [1, 2, 3, 4, 5].forEach(n => $("w-t" + n).onclick = () => {
+        [1, 2, 3, 4, 5].forEach(m => { $("w-t" + m).setAttribute("aria-pressed", String(m === n)); $("w-p" + m).hidden = m !== n; });
+        if (!W.loaded[n]) { W.loaded[n] = true; [wiringCombos, wiringCross, wiringSim, wiringTree, wiringNet][n - 1](); }
+      });
+    } catch (e) { $("w-out1").textContent = "Could not load the options. Please refresh in a minute."; return; }
+    W.loaded[1] = true; wiringCombos();
+  }
+}
+
+/* ---------------- view hooks ---------------- */
+const views = {
+  async pancancer(first) {
+    if (first) {
+      $("pc-form").onsubmit = e => { e.preventDefault(); const g = $("pc-gene").value.trim(); if (g) loadPan(g); };
+      $("pc-filter").oninput = () => renderPan(); $("pc-sort").onchange = () => renderPan();
+      try { const gl = await fetchJSON("/api/expression/genes"); gl.forEach(g => $("pc-genes").append(el("option", { value: g }))); } catch (e) { /* datalist is optional */ }
+    }
+    const p = hashParams(), g = p.get("gene") || panGene || "TP53";
+    if (g.toUpperCase() !== panGene || p.get("cancer")) await loadPan(g, p.get("cancer") || ""); else renderPan();
+  },
+  heatmap(first) { if (first) renderHeat(); },
+  home() { renderHomeStats(); },
+  database() {
+    const q = hashParams().get("q");
+    if (q !== null) { $("q").value = q; if (rows.length) render(); }
+  },
+  documentation(first) {
+    if (first) document.querySelectorAll("[data-jump]").forEach(a => a.onclick = e => {
+      e.preventDefault(); const t = $(a.dataset.jump); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  },
+  wiring: initWiring,
+  download: initDownload, api: initApi, about: initAbout
+};
+
+function renderHomeStats() { if (rows.length) heroBuild(); }
+function fillHomeList() {}
+
+/* ---- Home hero: fate flower, built from the live entries ---- */
+const FH_NAME = { cell_death: "Cell death", senescence: "Growth arrest", microenvironment_immune_metabolic: "Microenvironment", invasion_emt: "Invasion / EMT", genome_instability: "Genome instability" };
+const FH_COL = { proliferation: "#D85A30", transformation: "#7F77DD", differentiation: "#1D9E75", cell_death: "#D4537E", genome_instability: "#EF9F27", microenvironment_immune_metabolic: "#378ADD", invasion_emt: "#639922", stemness: "#B04A9E", senescence: "#E24B4A" };
+const FH_SPARE = ["#0F9AA8", "#8B6B3E", "#6E7B8B", "#C2418F", "#4C9F38"];
+const FH_NS = "http://www.w3.org/2000/svg", FH_CX = 430, FH_CY = 360;
+const FH = { built: false, F: [], G: {}, pg: [], lg: [], lock: -1, gene: null, sel: 0, names: [] };
+function fhName(k) { const n = FH_NAME[k] || pretty(k); return n.charAt(0).toUpperCase() + n.slice(1); }
+function fhCount(node, to) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { node.textContent = to; return; }
+  const t0 = performance.now();
+  (function step(t) { const p = Math.min(1, (t - t0) / 1000); node.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); })(t0);
+}
+function heroBuild() {
+  const key = rows.length + ":" + rows.map(r => r.cell_fate_category).join("").length;
+  if (FH.built === key) return;
+  const first = !FH.built; FH.built = key;
+  const byFate = {}, G = {};
+  rows.forEach(r => {
+    const k = r.cell_fate_category; if (!k || !r.gene_symbol) return;
+    const f = byFate[k] = byFate[k] || { k, count: 0, genes: {} };
+    f.count++; f.genes[r.gene_symbol] = (f.genes[r.gene_symbol] || 0) + 1;
+    (G[r.gene_symbol] = G[r.gene_symbol] || []).push([r.cancer_type, k]);
+  });
+  let spare = 0;
+  FH.F = Object.values(byFate).sort((a, b) => b.count - a.count || a.k.localeCompare(b.k)).map(f => ({
+    k: f.k, name: fhName(f.k), count: f.count, color: FH_COL[f.k] || FH_SPARE[spare++ % FH_SPARE.length],
+    genes: Object.keys(f.genes).sort((a, b) => f.genes[b] - f.genes[a] || a.localeCompare(b)).slice(0, 6)
+  }));
+  FH.G = G; FH.names = Object.keys(G).sort();
+  FH.lock = -1; FH.gene = null;
+  $("fh-petals").textContent = ""; $("fh-labels").textContent = ""; $("fh-legend").textContent = "";
+  FH.pg = []; FH.lg = [];
+  const n = FH.F.length, ry = Math.min(34, 300 / Math.max(n, 1));
+  FH.F.forEach((f, i) => {
+    const g = document.createElementNS(FH_NS, "g"); g.setAttribute("class", "fh-pt"); g.setAttribute("tabindex", "0"); g.setAttribute("role", "button");
+    g.style.setProperty("--dl", (i * .6) + "s");
+    const e = document.createElementNS(FH_NS, "ellipse");
+    e.setAttribute("cx", FH_CX + 80); e.setAttribute("cy", FH_CY); e.setAttribute("rx", 60); e.setAttribute("ry", ry); e.setAttribute("fill", f.color); e.setAttribute("stroke", f.color);
+    g.append(e); $("fh-petals").append(g);
+    const t = document.createElementNS(FH_NS, "text"); t.setAttribute("class", "fh-lb"); t.setAttribute("dominant-baseline", "central"); $("fh-labels").append(t);
+    g.addEventListener("pointerenter", () => heroHover(i, true)); g.addEventListener("pointerleave", () => heroHover(i, false));
+    g.addEventListener("focus", () => heroHover(i, true)); g.addEventListener("blur", () => heroHover(i, false));
+    g.addEventListener("click", () => heroToggle(i));
+    g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); heroToggle(i); } });
+    FH.pg.push({ g, t });
+    const b = el("button", { type: "button" }, el("i"), f.name); b.firstChild.style.background = f.color;
+    b.addEventListener("click", () => heroToggle(i)); b.addEventListener("pointerenter", () => heroHover(i, true)); b.addEventListener("pointerleave", () => heroHover(i, false));
+    $("fh-legend").append(b); FH.lg.push(b);
+  });
+  const tr = $("fh-try"); tr.textContent = ""; tr.append(el("span", { textContent: "Try" }));
+  Object.keys(G).sort((a, b) => G[b].length - G[a].length || a.localeCompare(b)).slice(0, 4).forEach(g => tr.append(el("button", { type: "button", textContent: g, onclick: () => heroPick(g) })));
+  heroLayout(); heroPaint(); heroCard(-1);
+  const genes = FH.names.length, cancers = new Set(rows.map(r => r.cancer_type).filter(Boolean)).size;
+  if (first) { fhCount($("st-entries"), rows.length); fhCount($("st-genes"), genes); fhCount($("st-cancers"), cancers); }
+  else { $("st-entries").textContent = rows.length; $("st-genes").textContent = genes; $("st-cancers").textContent = cancers; }
+}
+function heroLayout() {
+  const F = FH.F, mx = Math.max(1, ...F.map(f => f.count)); let tot = 0;
+  F.forEach((f, i) => {
+    const a = -90 + i * (360 / F.length), r = f.count / mx, k = (70 + 170 * r) / 140, rad = a * Math.PI / 180;
+    FH.pg[i].g.style.transform = "rotate(" + a + "deg) scale(" + k + ",1)";
+    FH.pg[i].g.setAttribute("aria-label", f.name + ", " + f.count + " entries");
+    const d = 140 * k + 16, c = Math.cos(rad), t = FH.pg[i].t;
+    t.setAttribute("x", FH_CX + c * d); t.setAttribute("y", FH_CY + Math.sin(rad) * d);
+    t.setAttribute("text-anchor", Math.abs(c) < .25 ? "middle" : (c > 0 ? "start" : "end")); t.textContent = f.name + " " + f.count;
+    tot += f.count;
+  });
+  $("fh-core-n").textContent = tot;
+}
+function heroLit(i) { return FH.G[FH.gene].some(x => x[1] === FH.F[i].k); }
+function heroPaint() {
+  FH.F.forEach((f, i) => {
+    const p = FH.pg[i].g;
+    p.classList.toggle("lock", FH.lock === i);
+    p.classList.toggle("dim", (!!FH.gene && !heroLit(i)) || (FH.lock > -1 && FH.lock !== i && !FH.gene));
+    p.classList.toggle("lit", !!FH.gene && heroLit(i));
+    FH.lg[i].classList.toggle("lock", FH.lock === i);
+  });
+}
+function heroTint(i) { const t = $("fh-tint"); if (i < 0) { t.classList.remove("on"); return; } t.style.setProperty("--tc", FH.F[i].color); t.classList.add("on"); }
+function heroHover(i, on) { FH.pg[i].g.classList.toggle("hov", on); heroTint(on ? i : FH.lock); if (!FH.gene) heroCard(on ? i : FH.lock); }
+function heroToggle(i) { FH.lock = FH.lock === i ? -1 : i; FH.gene = null; $("fh-q").value = ""; heroPaint(); heroTint(FH.lock); heroCard(FH.lock); }
+function heroCard(i) {
+  const c = $("fh-card"); c.textContent = "";
+  if (i < 0) { c.append(el("h2", { textContent: "Pick a petal or a gene" }), el("p", { textContent: "Each petal is a cell fate and its length is the number of entries. Type a gene to light up the fates it is linked to." })); return; }
+  const f = FH.F[i], h = el("h2", {}, el("i"), f.name); h.firstChild.style.background = f.color;
+  const w = el("div", { className: "chips" });
+  f.genes.forEach(n => w.append(el("button", { type: "button", textContent: n, onclick: () => heroPick(n) })));
+  c.append(h, el("p", { textContent: f.count + (f.count === 1 ? " entry" : " entries") + ". Genes with the most entries:" }), w,
+    el("a", { className: "go", href: "#/database?q=" + encodeURIComponent(f.k), textContent: "Browse these entries →" }));
+}
+function heroPick(n) {
+  FH.gene = n; FH.lock = -1; $("fh-q").value = n; $("fh-sug").hidden = true; $("fh-q").setAttribute("aria-expanded", "false"); heroPaint(); heroTint(-1);
+  const c = $("fh-card"); c.textContent = ""; const L = FH.G[n];
+  c.append(el("h2", { textContent: n }), el("p", { textContent: L.length + (L.length === 1 ? " entry" : " entries") + " in the database" }));
+  const u = el("ul");
+  L.forEach(x => { const d = el("i"), fi = FH.F.find(f => f.k === x[1]); d.style.background = fi ? fi.color : "var(--muted)"; u.append(el("li", {}, d, x[0] + ": " + (fi ? fi.name : pretty(x[1])))); });
+  c.append(u, el("a", { className: "go", href: "#/database?q=" + encodeURIComponent(n), textContent: "Open the " + n + " entries →" }));
+}
+(function heroEvents() {
+  const q = $("fh-q"), sug = $("fh-sug");
+  function suggest() {
+    const raw = q.value.trim(), v = raw.toUpperCase(); sug.textContent = "";
+    if (!v) { sug.hidden = true; q.setAttribute("aria-expanded", "false"); if (FH.gene) { FH.gene = null; heroPaint(); heroCard(FH.lock); } return; }
+    const m = FH.names.filter(x => x.indexOf(v) === 0).concat(FH.names.filter(x => x.indexOf(v) > 0)).slice(0, 5);
+    FH.sel = 0;
+    const add = (txt, small, act, i) => { const li = el("li", { role: "option" }, txt, el("small", { textContent: small })); li.setAttribute("aria-selected", i === 0 ? "true" : "false"); li.dataset.act = act; li.addEventListener("mousedown", e => { e.preventDefault(); heroAct(li); }); sug.append(li); };
+    m.forEach((x, i) => add(x, FH.G[x].length + (FH.G[x].length === 1 ? " entry" : " entries"), "g:" + x, i));
+    add("Search all entries for “" + raw + "”", "", "s:" + raw, m.length ? 1 : 0);
+    sug.hidden = false; q.setAttribute("aria-expanded", "true");
+  }
+  function heroAct(li) {
+    const a = li.dataset.act; sug.hidden = true; q.setAttribute("aria-expanded", "false");
+    if (a.startsWith("g:")) heroPick(a.slice(2)); else location.hash = "#/database?q=" + encodeURIComponent(a.slice(2));
+  }
+  q.addEventListener("input", suggest);
+  q.addEventListener("keydown", e => {
+    const items = [...sug.querySelectorAll("li")];
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!items.length) return; FH.sel = (FH.sel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; items.forEach((li, i) => li.setAttribute("aria-selected", String(i === FH.sel))); }
+    else if (e.key === "Enter") { e.preventDefault(); if (items.length) heroAct(items[FH.sel]); else if (q.value.trim()) location.hash = "#/database?q=" + encodeURIComponent(q.value.trim()); }
+    else if (e.key === "Escape") { sug.hidden = true; q.setAttribute("aria-expanded", "false"); }
+  });
+  q.addEventListener("blur", () => setTimeout(() => { sug.hidden = true; q.setAttribute("aria-expanded", "false"); }, 120));
+  const hero = $("fh");
+  hero.addEventListener("pointermove", e => { const r = hero.getBoundingClientRect(); hero.style.setProperty("--mx", ((e.clientX - r.left) / r.width - .5) * 2); hero.style.setProperty("--my", ((e.clientY - r.top) / r.height - .5) * 2); });
+  const PAL = ["#7F77DD", "#378ADD", "#B04A9E", "#D4537E", "#6C8CE0"], bg = $("fh-bg");
+  [[8, 6, 70, 50], [62, 2, -50, 60], [2, 58, 60, -40], [52, 60, -60, -50], [30, 30, 40, 40]].forEach((p, i) => {
+    const d = el("div", { className: "fh-bl" }), s = el("i");
+    d.style.left = p[0] + "%"; d.style.top = p[1] + "%"; d.style.setProperty("--dx", p[2] + "px"); d.style.setProperty("--dy", p[3] + "px");
+    s.style.setProperty("--c", PAL[i]); s.style.animationDelay = (i * -3) + "s"; d.append(s); bg.append(d);
+  });
+})();
+(async () => {
+  buildHeader();
+  route();
+  try {
+    const data = await fetchJSON("/api/genes?limit=500", $("status"));
+    rows = data.items; buildFilters(); render(); renderHomeStats(); fillHomeList();
+    { const q = hashParams().get("q"); if (q !== null && !$("view-database").hidden) { $("q").value = q; render(); } }
+  } catch (e) {
+    $("status").className = "state error";
+    $("status").textContent = "Could not load the data. Please refresh in a minute. (" + e.message + ")";
+  }
+})();
+</script>
+</body>
+</html>
